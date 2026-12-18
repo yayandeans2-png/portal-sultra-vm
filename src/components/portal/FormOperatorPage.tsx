@@ -1886,7 +1886,7 @@ export function FormOperatorPage({
           {activeTab === 'siswa' && (
             <div className="space-y-5">
               {/* Kartu Ringkasan Real-time */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
                 <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                   <div className="bg-[#1F4E78] text-white px-3.5 py-2 text-xs font-semibold min-h-[38px] flex items-center">
                     Total Siswa
@@ -1904,6 +1904,16 @@ export function FormOperatorPage({
                   <div className="px-3.5 py-3">
                     <p className="text-xl font-bold font-mono tabular-nums text-slate-900">
                       {formatNumber(rekapSiswa.siswaL)} / {formatNumber(rekapSiswa.siswaP)}
+                    </p>
+                  </div>
+                </div>
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="bg-[#1F4E78] text-white px-3.5 py-2 text-xs font-semibold min-h-[38px] flex items-center leading-tight">
+                    Mampu · KIP/PIP
+                  </div>
+                  <div className="px-3.5 py-3">
+                    <p className="text-xl font-bold font-mono tabular-nums text-violet-700">
+                      {formatNumber(rekapSiswa.mampuBantuan || 0)}
                     </p>
                   </div>
                 </div>
@@ -1927,7 +1937,7 @@ export function FormOperatorPage({
                     </p>
                   </div>
                 </div>
-                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden col-span-2 sm:col-span-1">
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                   <div className="bg-[#1F4E78] text-white px-3.5 py-2 text-xs font-semibold min-h-[38px] flex items-center leading-tight">
                     Kurang Mampu Belum KIP/PIP
                   </div>

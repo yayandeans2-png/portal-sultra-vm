@@ -712,6 +712,12 @@ export function SchoolDetailModal({
             const totalSiswa = stats.rekapSiswa.totalSiswa;
             const pct = (val: number) =>
               totalSiswa > 0 ? `${((val / totalSiswa) * 100).toFixed(1)}%` : '0.0%';
+            const mampuTotal = Math.max(0, Number(stats.rekapSiswa.siswaMampu) || 0);
+            const mampuBantuan = Math.min(
+              mampuTotal,
+              Math.max(0, Number(stats.rekapSiswa.mampuBantuan) || 0)
+            );
+            const mampuTidak = Math.max(0, mampuTotal - mampuBantuan);
 
             const rows: {
               label: string;
@@ -732,10 +738,22 @@ export function SchoolDetailModal({
                 keterangan: 'Berdasarkan jenis kelamin',
               },
               {
-                label: 'Keluarga Mampu',
-                value: stats.rekapSiswa.siswaMampu,
-                valueClass: 'text-emerald-700 font-semibold',
-                keterangan: 'Status ekonomi keluarga mampu',
+                label: 'Keluarga Mampu (Non KIP/PIP)',
+                value: mampuTidak,
+                valueClass: 'text-slate-700 font-semibold',
+                keterangan: 'Status ekonomi keluarga mampu, tidak menerima KIP/PIP',
+              },
+              {
+                label: 'Keluarga Mampu · Penerima KIP/PIP',
+                value: mampuBantuan,
+                valueClass: 'text-violet-700 font-semibold',
+                keterangan: 'Keluarga mampu tercatat menerima bantuan KIP/PIP',
+              },
+              {
+                label: 'Total Keluarga Mampu',
+                value: mampuTotal,
+                valueClass: 'text-emerald-700 font-bold',
+                keterangan: 'Gabungan Mampu Non KIP/PIP + Mampu Penerima KIP/PIP',
               },
               {
                 label: 'Kurang Mampu · Penerima PIP',

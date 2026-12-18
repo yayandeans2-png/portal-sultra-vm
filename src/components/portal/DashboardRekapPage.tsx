@@ -522,6 +522,8 @@ export function DashboardRekapPage({
       ).length;
 
       let totalSiswa = 0;
+      let mampuTidak = 0;
+      let mampuBantuan = 0;
       let pip = 0;
       let kip = 0;
       let belum = 0;
@@ -532,7 +534,15 @@ export function DashboardRekapPage({
       let usulanKurang = 0;
 
       for (const { stats } of sentInKab) {
+        const siswaMampu = Math.max(0, Number(stats.rekapSiswa.siswaMampu) || 0);
+        const mBantuan = Math.min(
+          siswaMampu,
+          Math.max(0, Number(stats.rekapSiswa.mampuBantuan) || 0)
+        );
+        const mTidak = Math.max(0, siswaMampu - mBantuan);
         totalSiswa += stats.rekapSiswa.totalSiswa;
+        mampuTidak += mTidak;
+        mampuBantuan += mBantuan;
         pip += stats.rekapSiswa.kurangMampuPip;
         kip += stats.rekapSiswa.kurangMampuKip;
         belum += stats.rekapSiswa.kurangMampuBelum;
@@ -551,6 +561,8 @@ export function DashboardRekapPage({
         rincianPatokan: `SMA ${patSMA} · SMK ${patSMK} · SLB ${patSLB}`,
         rincianKirim: `SMA ${kirSMA} · SMK ${kirSMK} · SLB ${kirSLB}`,
         totalSiswa,
+        mampuTidak,
+        mampuBantuan,
         pip,
         kip,
         belum,
@@ -637,6 +649,8 @@ export function DashboardRekapPage({
         kirimData: acc.kirimData + r.kirimData,
         belumKirim: acc.belumKirim + r.belumKirim,
         totalSiswa: acc.totalSiswa + r.totalSiswa,
+        mampuTidak: acc.mampuTidak + r.mampuTidak,
+        mampuBantuan: acc.mampuBantuan + r.mampuBantuan,
         pip: acc.pip + r.pip,
         kip: acc.kip + r.kip,
         belum: acc.belum + r.belum,
@@ -651,6 +665,8 @@ export function DashboardRekapPage({
         kirimData: 0,
         belumKirim: 0,
         totalSiswa: 0,
+        mampuTidak: 0,
+        mampuBantuan: 0,
         pip: 0,
         kip: 0,
         belum: 0,
@@ -730,7 +746,13 @@ export function DashboardRekapPage({
         qDetail &&
         !rec.identitas.namaSekolah.toLowerCase().includes(qDetail) &&
         !rec.npsn.includes(qDetail) &&
-        !rec.identitas.kabupatenKota.toLowerCase().includes(qDetail)
+        !rec.identitas.kabupatenKota.toLowerCase().includes(qDetail) &&
+        !(rec.identitas.namaKepalaSekolah || '').toLowerCase().includes(qDetail) &&
+        !(rec.identitas.alamatLengkap || '').toLowerCase().includes(qDetail) &&
+        !(rec.identitas.internetProvider || '').toLowerCase().includes(qDetail) &&
+        !(rec.identitas.statusKepemilikan || '').toLowerCase().includes(qDetail) &&
+        !(rec.identitas.skPendirian || '').toLowerCase().includes(qDetail) &&
+        !(rec.identitas.skIzinOperasional || '').toLowerCase().includes(qDetail)
       ) {
         return false;
       }
@@ -744,14 +766,37 @@ export function DashboardRekapPage({
           return x.rec.identitas.jenjang;
         case 'kab':
           return x.rec.identitas.kabupatenKota;
+        case 'kepemilikan':
+          return x.rec.identitas.statusKepemilikan || '';
+        case 'kepsek':
+          return x.rec.identitas.namaKepalaSekolah || '';
+        case 'skPendirian':
+          return x.rec.identitas.skPendirian || '';
+        case 'skIzin':
+          return x.rec.identitas.skIzinOperasional || '';
         case 'listrik':
           return x.rec.identitas.dayaListrikWatt || 0;
         case 'internet':
           return x.rec.identitas.layananInternet === 'Ada'
-            ? `${x.rec.identitas.jenisKoneksi} ${x.rec.identitas.bandwidthInternet || ''}`
+            ? `${x.rec.identitas.jenisKoneksi} ${x.rec.identitas.internetProvider || ''} ${x.rec.identitas.bandwidthInternet || ''}`
             : 'Tidak Ada';
+        case 'bosp':
+          return x.rec.identitas.partisipasiBosp || '';
+        case 'alamat':
+          return x.rec.identitas.alamatLengkap || '';
+        case 'koordinat':
+          return x.rec.identitas.koordinat || '';
         case 'siswa':
           return x.stats.rekapSiswa.totalSiswa;
+        case 'mampuTidak': {
+          const sMampu = Math.max(0, Number(x.stats.rekapSiswa.siswaMampu) || 0);
+          const mBantuan = Math.min(sMampu, Math.max(0, Number(x.stats.rekapSiswa.mampuBantuan) || 0));
+          return Math.max(0, sMampu - mBantuan);
+        }
+        case 'mampuBantuan': {
+          const sMampu = Math.max(0, Number(x.stats.rekapSiswa.siswaMampu) || 0);
+          return Math.min(sMampu, Math.max(0, Number(x.stats.rekapSiswa.mampuBantuan) || 0));
+        }
         case 'pip':
           return x.stats.rekapSiswa.kurangMampuPip;
         case 'kip':
@@ -858,8 +903,26 @@ export function DashboardRekapPage({
             return item.rec.identitas.kabupatenKota;
           case 'statusPengiriman':
             return 0;
+          case 'kepemilikan':
+            return item.rec.identitas.statusKepemilikan || '';
+          case 'kepsek':
+            return item.rec.identitas.namaKepalaSekolah || '';
+          case 'skPendirian':
+            return item.rec.identitas.skPendirian || '';
+          case 'skIzin':
+            return item.rec.identitas.skIzinOperasional || '';
           case 'listrik':
             return item.rec.identitas.dayaListrikWatt || 0;
+          case 'internet':
+            return item.rec.identitas.layananInternet === 'Ada'
+              ? `${item.rec.identitas.jenisKoneksi} ${item.rec.identitas.internetProvider || ''} ${item.rec.identitas.bandwidthInternet || ''}`
+              : 'Tidak Ada';
+          case 'bosp':
+            return item.rec.identitas.partisipasiBosp || '';
+          case 'alamat':
+            return item.rec.identitas.alamatLengkap || '';
+          case 'koordinat':
+            return item.rec.identitas.koordinat || '';
           case 'updated':
             return item.rec.updatedAt;
           default:
@@ -875,10 +938,18 @@ export function DashboardRekapPage({
           return item.master.kabupatenKota;
         case 'statusPengiriman':
           return 1;
-        case 'listrik':
-          return -1;
+        case 'kepemilikan':
+        case 'kepsek':
+        case 'skPendirian':
+        case 'skIzin':
+        case 'internet':
+        case 'bosp':
+        case 'alamat':
+        case 'koordinat':
         case 'updated':
           return '';
+        case 'listrik':
+          return -1;
         default:
           return item.master.namaSekolah;
       }
@@ -1391,7 +1462,7 @@ export function DashboardRekapPage({
   };
 
   const handleExportStatusSekolah = (format: 'xlsx' | 'csv') => {
-    if (!isAdmin) return;
+    if (!canViewAdminData) return;
     const effectiveScope =
       sekolahExportScope === 'aktif' ? sekolahStatusFilter : sekolahExportScope;
     const dateTag = new Date().toISOString().slice(0, 10);
@@ -1412,12 +1483,23 @@ export function DashboardRekapPage({
         'Nama Sekolah',
         'Satuan Pendidikan',
         'Status Sekolah',
+        'Status Kepemilikan',
         'Kabupaten / Kota',
         'Status Pengiriman',
         'Kepala Sekolah',
+        'SK Pendirian',
+        'Tgl SK Pendirian',
+        'SK Izin Operasional',
+        'Tgl SK Izin Operasional',
         'Sumber Listrik',
         'Daya Listrik (W)',
-        'Internet',
+        'Layanan Internet',
+        'Jenis Koneksi',
+        'Provider Internet',
+        'Bandwidth Internet',
+        'Partisipasi BOSP',
+        'Alamat Lengkap',
+        'Koordinat',
         'Total Siswa',
         'Total Ruang',
         'Ruang Rusak',
@@ -1429,14 +1511,23 @@ export function DashboardRekapPage({
         rec.identitas.namaSekolah,
         rec.identitas.jenjang,
         rec.identitas.statusSekolah,
+        rec.identitas.statusKepemilikan || '-',
         rec.identitas.kabupatenKota,
         'Sudah Mengirim',
         rec.identitas.namaKepalaSekolah || '-',
+        rec.identitas.skPendirian || '-',
+        rec.identitas.tglSkPendirian || '-',
+        rec.identitas.skIzinOperasional || '-',
+        rec.identitas.tglSkIzinOperasional || '-',
         rec.identitas.sumberListrik || '-',
         rec.identitas.dayaListrikWatt || 0,
-        rec.identitas.layananInternet === 'Ada'
-          ? `${rec.identitas.jenisKoneksi || 'Ada'} (${rec.identitas.bandwidthInternet || '-'})`
-          : 'Tidak Ada',
+        rec.identitas.layananInternet || '-',
+        rec.identitas.layananInternet === 'Ada' ? rec.identitas.jenisKoneksi || '-' : '-',
+        rec.identitas.layananInternet === 'Ada' ? rec.identitas.internetProvider || '-' : '-',
+        rec.identitas.layananInternet === 'Ada' ? rec.identitas.bandwidthInternet || '-' : '-',
+        rec.identitas.partisipasiBosp || '-',
+        rec.identitas.alamatLengkap || '-',
+        rec.identitas.koordinat || '-',
         stats.rekapSiswa.totalSiswa,
         stats.totalRuang,
         stats.ruangRusakTotal,
@@ -1510,9 +1601,23 @@ export function DashboardRekapPage({
       'Nama Sekolah',
       'Satuan Pendidikan',
       'Status Sekolah',
+      'Status Kepemilikan',
       'Kabupaten / Kota',
       'Status Pengiriman',
       'Kepala Sekolah',
+      'SK Pendirian',
+      'Tgl SK Pendirian',
+      'SK Izin Operasional',
+      'Tgl SK Izin Operasional',
+      'Sumber Listrik',
+      'Daya Listrik (W)',
+      'Layanan Internet',
+      'Jenis Koneksi',
+      'Provider Internet',
+      'Bandwidth Internet',
+      'Partisipasi BOSP',
+      'Alamat Lengkap',
+      'Koordinat',
       'Total Siswa',
       'Total Ruang',
       'Ruang Rusak',
@@ -1527,9 +1632,23 @@ export function DashboardRekapPage({
         rec.identitas.namaSekolah,
         rec.identitas.jenjang,
         rec.identitas.statusSekolah,
+        rec.identitas.statusKepemilikan || '-',
         rec.identitas.kabupatenKota,
         'Sudah Mengirim',
         rec.identitas.namaKepalaSekolah || '-',
+        rec.identitas.skPendirian || '-',
+        rec.identitas.tglSkPendirian || '-',
+        rec.identitas.skIzinOperasional || '-',
+        rec.identitas.tglSkIzinOperasional || '-',
+        rec.identitas.sumberListrik || '-',
+        rec.identitas.dayaListrikWatt || 0,
+        rec.identitas.layananInternet || '-',
+        rec.identitas.layananInternet === 'Ada' ? rec.identitas.jenisKoneksi || '-' : '-',
+        rec.identitas.layananInternet === 'Ada' ? rec.identitas.internetProvider || '-' : '-',
+        rec.identitas.layananInternet === 'Ada' ? rec.identitas.bandwidthInternet || '-' : '-',
+        rec.identitas.partisipasiBosp || '-',
+        rec.identitas.alamatLengkap || '-',
+        rec.identitas.koordinat || '-',
         stats.rekapSiswa.totalSiswa,
         stats.totalRuang,
         stats.ruangRusakTotal,
@@ -1543,8 +1662,22 @@ export function DashboardRekapPage({
         m.namaSekolah,
         m.jenjang,
         m.statusSekolah,
+        '-',
         m.kabupatenKota,
         'Belum Mengirim',
+        '-',
+        '-',
+        '-',
+        '-',
+        '-',
+        '-',
+        0,
+        '-',
+        '-',
+        '-',
+        '-',
+        '-',
+        '-',
         '-',
         0,
         0,
@@ -1569,7 +1702,7 @@ export function DashboardRekapPage({
   };
 
   const handleExportRekapSekolah = (format: 'xlsx' | 'csv') => {
-    if (!isAdmin) return;
+    if (!canViewAdminData) return;
     const sel = selectedIds.rekapSekolah || new Set<string>();
     const target =
       exportMode === 'selected'
@@ -1604,8 +1737,11 @@ export function DashboardRekapPage({
       'Total Siswa',
       'Siswa L',
       'Siswa P',
-      'Penerima PIP',
-      'Penerima KIP',
+      'Mampu (Non PIP/KIP)',
+      'Mampu Penerima PIP/KIP',
+      'Total Keluarga Mampu',
+      'Kurang Mampu Penerima PIP',
+      'Kurang Mampu Penerima KIP',
       'Kurang Mampu Belum KIP/PIP',
       'Total Kurang Mampu',
       'Total Ruang',
@@ -1613,26 +1749,34 @@ export function DashboardRekapPage({
       'Ruang Rusak',
       'Usulan Kurang',
     ];
-    const rows = target.map(({ rec, stats }, idx) => [
-      idx + 1,
-      rec.npsn,
-      rec.identitas.namaSekolah,
-      rec.identitas.jenjang,
-      rec.identitas.statusSekolah,
-      rec.identitas.kabupatenKota,
-      rec.identitas.namaKepalaSekolah || '-',
-      stats.rekapSiswa.totalSiswa,
-      stats.rekapSiswa.siswaL,
-      stats.rekapSiswa.siswaP,
-      stats.rekapSiswa.kurangMampuPip,
-      stats.rekapSiswa.kurangMampuKip,
-      stats.rekapSiswa.kurangMampuBelum,
-      stats.rekapSiswa.totalKurangMampu,
-      stats.totalRuang,
-      stats.ruangBaik,
-      stats.ruangRusakTotal,
-      stats.totalUsulanKurang,
-    ]);
+    const rows = target.map(({ rec, stats }, idx) => {
+      const sMampu = Math.max(0, Number(stats.rekapSiswa.siswaMampu) || 0);
+      const mBantuan = Math.min(sMampu, Math.max(0, Number(stats.rekapSiswa.mampuBantuan) || 0));
+      const mTidak = Math.max(0, sMampu - mBantuan);
+      return [
+        idx + 1,
+        rec.npsn,
+        rec.identitas.namaSekolah,
+        rec.identitas.jenjang,
+        rec.identitas.statusSekolah,
+        rec.identitas.kabupatenKota,
+        rec.identitas.namaKepalaSekolah || '-',
+        stats.rekapSiswa.totalSiswa,
+        stats.rekapSiswa.siswaL,
+        stats.rekapSiswa.siswaP,
+        mTidak,
+        mBantuan,
+        sMampu,
+        stats.rekapSiswa.kurangMampuPip,
+        stats.rekapSiswa.kurangMampuKip,
+        stats.rekapSiswa.kurangMampuBelum,
+        stats.rekapSiswa.totalKurangMampu,
+        stats.totalRuang,
+        stats.ruangBaik,
+        stats.ruangRusakTotal,
+        stats.totalUsulanKurang,
+      ];
+    });
     if (format === 'xlsx') {
       exportRowsToExcel(
         `Rekap_Per_Sekolah_${scopeTag}_${dateTag}.xlsx`,
@@ -1652,7 +1796,7 @@ export function DashboardRekapPage({
     tabKey: 'gedung' | 'peralatan' | 'usulan' | 'ekskul',
     format: 'xlsx' | 'csv'
   ) => {
-    if (!isAdmin) return;
+    if (!canViewAdminData) return;
     const sel = selectedIds[tabKey] || new Set<string>();
     const pick = <T extends { rowId: string }>(arr: T[]) =>
       exportMode === 'selected' ? arr.filter((x) => sel.has(x.rowId)) : arr;
@@ -1820,7 +1964,7 @@ export function DashboardRekapPage({
   };
 
   const handleExportTracking = (format: 'xlsx' | 'csv') => {
-    if (!isAdmin) return;
+    if (!canViewAdminData) return;
     if (trackingRows.length === 0) {
       setBannerMsg('Belum ada data Rusak & Kebutuhan yang dapat diekspor.');
       return;
@@ -2916,6 +3060,18 @@ export function DashboardRekapPage({
                     Total Siswa{renderProvSortIcon('totalSiswa')}
                   </th>
                   <th
+                    onClick={() => toggleProvSort('mampuTidak')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  >
+                    Mampu{renderProvSortIcon('mampuTidak')}
+                  </th>
+                  <th
+                    onClick={() => toggleProvSort('mampuBantuan')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Mampu PIP/KIP{renderProvSortIcon('mampuBantuan')}
+                  </th>
+                  <th
                     onClick={() => toggleProvSort('pip')}
                     className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
                   >
@@ -2975,6 +3131,12 @@ export function DashboardRekapPage({
                     <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold">
                       {formatNumber(r.totalSiswa)}
                     </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600">
+                      {formatNumber(r.mampuTidak)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-violet-700">
+                      {formatNumber(r.mampuBantuan)}
+                    </td>
                     <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
                       {formatNumber(r.pip)}
                     </td>
@@ -3008,6 +3170,12 @@ export function DashboardRekapPage({
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums">
                     {formatNumber(provByJenjang.total.totalSiswa)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700">
+                    {formatNumber(provByJenjang.total.mampuTidak)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-violet-800">
+                    {formatNumber(provByJenjang.total.mampuBantuan)}
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums">
                     {formatNumber(provByJenjang.total.pip)}
@@ -3126,6 +3294,18 @@ export function DashboardRekapPage({
                   Total Siswa{renderKabSortIcon('totalSiswa')}
                 </th>
                 <th
+                  onClick={() => toggleKabSort('mampuTidak')}
+                  className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                >
+                  Mampu{renderKabSortIcon('mampuTidak')}
+                </th>
+                <th
+                  onClick={() => toggleKabSort('mampuBantuan')}
+                  className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                >
+                  Mampu PIP/KIP{renderKabSortIcon('mampuBantuan')}
+                </th>
+                <th
                   onClick={() => toggleKabSort('pip')}
                   className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
                 >
@@ -3207,6 +3387,12 @@ export function DashboardRekapPage({
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold">
                     {formatNumber(r.totalSiswa)}
                   </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600">
+                    {formatNumber(r.mampuTidak)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-violet-700">
+                    {formatNumber(r.mampuBantuan)}
+                  </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
                     {formatNumber(r.pip)}
                   </td>
@@ -3252,6 +3438,12 @@ export function DashboardRekapPage({
                 <td className="py-2.5 px-2 text-slate-400">-</td>
                 <td className="py-2.5 px-2 text-right font-mono tabular-nums">
                   {formatNumber(kabGrandTotal.totalSiswa)}
+                </td>
+                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700">
+                  {formatNumber(kabGrandTotal.mampuTidak)}
+                </td>
+                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-violet-800">
+                  {formatNumber(kabGrandTotal.mampuBantuan)}
                 </td>
                 <td className="py-2.5 px-2 text-right font-mono tabular-nums">
                   {formatNumber(kabGrandTotal.pip)}
@@ -3636,53 +3828,101 @@ export function DashboardRekapPage({
 
         {/* TAB 1: DAFTAR SEKOLAH SEMUA, SUDAH & BELUM MENGIRIM */}
         {activeDetailTab === 'sekolah' && sekolahStatusFilter === 'semua' && (
-          <div className="max-h-[480px] overflow-y-auto">
-            <table className="w-full table-fixed text-left border-collapse text-xs">
+          <div className="max-h-[520px] overflow-auto">
+            <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
                 <tr>
                   <th
                     onClick={() => toggleSort('npsn')}
-                    className="w-[11%] py-2.5 px-3 font-semibold cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
                   >
                     NPSN {renderSortIcon('npsn')}
                   </th>
                   <th
                     onClick={() => toggleSort('namaSekolah')}
-                    className="w-[24%] py-2.5 px-3 font-semibold cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[220px]"
                   >
                     Nama Sekolah {renderSortIcon('namaSekolah')}
                   </th>
                   <th
                     onClick={() => toggleSort('kab')}
-                    className="w-[15%] py-2.5 px-3 font-semibold cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[140px]"
                   >
                     Kabupaten / Kota {renderSortIcon('kab')}
                   </th>
                   <th
                     onClick={() => toggleSort('statusPengiriman')}
-                    className="w-[12%] py-2.5 px-2.5 font-semibold cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-2.5 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
                   >
                     Status {renderSortIcon('statusPengiriman')}
                   </th>
                   <th
-                    onClick={() => toggleSort('listrik')}
-                    className="w-[17%] py-2.5 px-3 font-semibold cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    onClick={() => toggleSort('kepemilikan')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[130px]"
                   >
-                    Listrik &amp; Internet {renderSortIcon('listrik')}
+                    Kepemilikan {renderSortIcon('kepemilikan')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('kepsek')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[160px]"
+                  >
+                    Kepala Sekolah {renderSortIcon('kepsek')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('skPendirian')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[155px]"
+                  >
+                    SK Pendirian {renderSortIcon('skPendirian')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('skIzin')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[155px]"
+                  >
+                    SK Izin Operasional {renderSortIcon('skIzin')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('listrik')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[135px]"
+                  >
+                    Listrik &amp; Daya {renderSortIcon('listrik')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('internet')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[165px]"
+                  >
+                    Internet &amp; Provider {renderSortIcon('internet')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('bosp')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[125px]"
+                  >
+                    Partisipasi BOSP {renderSortIcon('bosp')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('alamat')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[210px]"
+                  >
+                    Alamat Lengkap {renderSortIcon('alamat')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('koordinat')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[140px]"
+                  >
+                    Koordinat {renderSortIcon('koordinat')}
                   </th>
                   <th
                     onClick={() => toggleSort('updated')}
-                    className="w-[9%] py-2.5 px-2 font-semibold cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-2.5 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
                   >
                     Update {renderSortIcon('updated')}
                   </th>
-                  <th className="w-[12%] py-2.5 px-3 font-semibold text-right">Aksi</th>
+                  <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredSemuaSekolahTab.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-500">
+                    <td colSpan={15} className="py-10 text-center text-slate-500">
                       Tidak ada satuan pendidikan yang sesuai pada filter ini.
                     </td>
                   </tr>
@@ -3690,26 +3930,29 @@ export function DashboardRekapPage({
                   filteredSemuaSekolahTab.map((item) => {
                     if (item.kind === 'sudah') {
                       const { rec } = item;
+                      const id = rec.identitas;
                       const updatedDate = new Date(rec.updatedAt);
                       const livePresence = canViewAdminData ? onlineByNpsn.get(rec.npsn) : undefined;
+                      const coordClean = (id.koordinat || '').trim();
+                      const isLatLng = /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(coordClean);
                       return (
                         <tr
                           key={`sudah-${rec.npsn}`}
                           onClick={() => openDetailModal(rec, 'identitas')}
                           className="hover:bg-sky-50/50 cursor-pointer transition-colors"
                         >
-                          <td className="py-2.5 px-3 align-top">
+                          <td className="py-2.5 px-3 align-top whitespace-nowrap">
                             <div className="font-mono tabular-nums font-semibold text-[#1F4E78]">
                               {rec.npsn}
                             </div>
                             <div className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                              {rec.identitas.jenjang}
+                              {id.jenjang} · {id.statusSekolah}
                             </div>
                           </td>
-                          <td className="py-2.5 px-3 align-top break-words">
+                          <td className="py-2.5 px-3 align-top">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-semibold text-slate-900 leading-snug">
-                                {rec.identitas.namaSekolah}
+                                {id.namaSekolah}
                               </span>
                               {livePresence && (
                                 <>
@@ -3736,46 +3979,107 @@ export function DashboardRekapPage({
                                       ? `Menginput: ${livePresence.currentSection || 'Form'}`
                                       : 'Online'}
                                   </span>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      onChatOperator(livePresence);
-                                    }}
-                                    title={`Chat langsung dengan operator ${rec.identitas.namaSekolah}`}
-                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap transition-colors"
-                                  >
-                                    <MessageSquare className="w-2.5 h-2.5" />
-                                    Chat
-                                  </button>
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        onChatOperator(livePresence);
+                                      }}
+                                      title={`Chat langsung dengan operator ${id.namaSekolah}`}
+                                      className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap transition-colors"
+                                    >
+                                      <MessageSquare className="w-2.5 h-2.5" />
+                                      Chat
+                                    </button>
+                                  )}
                                 </>
                               )}
                             </div>
-                            <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                              {rec.identitas.statusSekolah} · Kepsek:{' '}
-                              {rec.identitas.namaKepalaSekolah || '-'}
-                            </div>
                           </td>
-                          <td className="py-2.5 px-3 align-top text-slate-700 break-words leading-snug">
-                            {rec.identitas.kabupatenKota}
+                          <td className="py-2.5 px-3 align-top text-slate-700 whitespace-nowrap">
+                            {id.kabupatenKota}
                           </td>
-                          <td className="py-2.5 px-2.5 align-top">
+                          <td className="py-2.5 px-2.5 align-top whitespace-nowrap">
                             <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 whitespace-nowrap">
                               Sudah Mengirim
                             </span>
                           </td>
-                          <td className="py-2.5 px-3 align-top break-words leading-snug">
-                            <div className="font-mono tabular-nums text-slate-800">
-                              {rec.identitas.sumberListrik} ({formatNumber(rec.identitas.dayaListrikWatt)}{' '}
-                              W)
+                          <td className="py-2.5 px-3 align-top text-slate-700">
+                            {id.statusKepemilikan || '-'}
+                          </td>
+                          <td className="py-2.5 px-3 align-top text-slate-800 font-medium">
+                            {id.namaKepalaSekolah || '-'}
+                          </td>
+                          <td className="py-2.5 px-3 align-top text-slate-700">
+                            <div className="font-mono text-[11px] break-all">
+                              {id.skPendirian || '-'}
                             </div>
-                            <div className="text-[11px] text-slate-500 mt-0.5">
-                              {rec.identitas.layananInternet === 'Ada'
-                                ? `${rec.identitas.jenisKoneksi} · ${rec.identitas.bandwidthInternet || '-'}`
-                                : 'Internet: Tidak Ada'}
+                            {id.tglSkPendirian && (
+                              <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                                {id.tglSkPendirian}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 align-top text-slate-700">
+                            <div className="font-mono text-[11px] break-all">
+                              {id.skIzinOperasional || '-'}
+                            </div>
+                            {id.tglSkIzinOperasional && (
+                              <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                                {id.tglSkIzinOperasional}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                            <div className="text-slate-800 font-medium">{id.sumberListrik || '-'}</div>
+                            <div className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
+                              {formatNumber(id.dayaListrikWatt || 0)} Watt
                             </div>
                           </td>
-                          <td className="py-2.5 px-2 align-top font-mono tabular-nums text-[11px] text-slate-500 leading-snug">
+                          <td className="py-2.5 px-3 align-top">
+                            {id.layananInternet === 'Ada' ? (
+                              <>
+                                <div className="text-slate-800 font-medium">
+                                  {id.jenisKoneksi || 'Ada'}
+                                  {id.bandwidthInternet ? ` · ${id.bandwidthInternet}` : ''}
+                                </div>
+                                <div className="text-[11px] text-slate-500 mt-0.5">
+                                  {id.internetProvider || '-'}
+                                </div>
+                              </>
+                            ) : (
+                              <span className="text-slate-500">Tidak Ada</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 align-top text-slate-700 whitespace-nowrap">
+                            {id.partisipasiBosp || '-'}
+                          </td>
+                          <td className="py-2.5 px-3 align-top text-slate-700 leading-snug max-w-[260px]">
+                            {id.alamatLengkap || '-'}
+                          </td>
+                          <td
+                            className="py-2.5 px-3 align-top font-mono text-[11px] whitespace-nowrap"
+                            onClick={(e) => {
+                              if (isLatLng) e.stopPropagation();
+                            }}
+                          >
+                            {isLatLng ? (
+                              <a
+                                href={`https://www.google.com/maps?q=${encodeURIComponent(coordClean)}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[#0D6EFD] hover:underline"
+                                title="Buka di Google Maps"
+                              >
+                                {coordClean}
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                              </a>
+                            ) : (
+                              <span className="text-slate-600">{coordClean || '-'}</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-2.5 align-top font-mono tabular-nums text-[11px] text-slate-500 whitespace-nowrap">
                             <div>{updatedDate.toLocaleDateString('id-ID')}</div>
                             <div>
                               {updatedDate.toLocaleTimeString('id-ID', {
@@ -3785,10 +4089,10 @@ export function DashboardRekapPage({
                             </div>
                           </td>
                           <td
-                            className="py-2.5 px-3 align-top text-right"
+                            className="py-2.5 px-3 align-top text-right whitespace-nowrap"
                             onClick={(e) => e.stopPropagation()}
                           >
-                            <div className="inline-flex flex-wrap justify-end items-center gap-1">
+                            <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => openDetailModal(rec, 'identitas')}
@@ -3797,24 +4101,25 @@ export function DashboardRekapPage({
                                 <Eye className="w-3 h-3" />
                                 Detail
                               </button>
-                              {!isAdmin && maintenance.enabled ? (
-                                <span
-                                  title="Input dan edit ditutup sementara selama Mode Maintenance"
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md cursor-not-allowed"
-                                >
-                                  <Lock className="w-3 h-3" />
-                                  Terkunci
-                                </span>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => onOpenForm(rec.identitas.jenjang, rec.npsn)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-md"
-                                >
-                                  <Pencil className="w-3 h-3" />
-                                  Edit
-                                </button>
-                              )}
+                              {!isPresentationMode &&
+                                (!isAdmin && maintenance.enabled ? (
+                                  <span
+                                    title="Input dan edit ditutup sementara selama Mode Maintenance"
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md cursor-not-allowed"
+                                  >
+                                    <Lock className="w-3 h-3" />
+                                    Terkunci
+                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => onOpenForm(id.jenjang, rec.npsn)}
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-md"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                    Edit
+                                  </button>
+                                ))}
                               {isAdmin && (
                                 <>
                                   <button
@@ -3822,16 +4127,16 @@ export function DashboardRekapPage({
                                     onClick={() =>
                                       onChatOperator({
                                         npsn: rec.npsn,
-                                        namaSekolah: rec.identitas.namaSekolah,
-                                        jenjang: rec.identitas.jenjang,
-                                        kabupatenKota: rec.identitas.kabupatenKota,
+                                        namaSekolah: id.namaSekolah,
+                                        jenjang: id.jenjang,
+                                        kabupatenKota: id.kabupatenKota,
                                         activity: livePresence?.activity || 'online',
                                         currentSection: livePresence?.currentSection || '',
                                         sessionId: livePresence?.sessionId || '',
                                         lastActiveMs: livePresence?.lastActiveMs || Date.now(),
                                       })
                                     }
-                                    title={`Kirim pesan ke ${rec.identitas.namaSekolah}`}
+                                    title={`Kirim pesan ke ${id.namaSekolah}`}
                                     className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md"
                                   >
                                     <MessageSquare className="w-3 h-3" />
@@ -3842,11 +4147,11 @@ export function DashboardRekapPage({
                                     onClick={() =>
                                       setDeleteSchoolTarget({
                                         npsn: rec.npsn,
-                                        namaSekolah: rec.identitas.namaSekolah,
-                                        jenjang: rec.identitas.jenjang,
+                                        namaSekolah: id.namaSekolah,
+                                        jenjang: id.jenjang,
                                       })
                                     }
-                                    title={`Hapus data laporan ${rec.identitas.namaSekolah}`}
+                                    title={`Hapus data laporan ${id.namaSekolah}`}
                                     className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-md"
                                   >
                                     <Trash2 className="w-3 h-3" />
@@ -3864,33 +4169,40 @@ export function DashboardRekapPage({
                     const livePresenceBelum = canViewAdminData ? onlineByNpsn.get(m.npsn) : undefined;
                     return (
                       <tr key={`belum-${m.npsn}`} className="hover:bg-amber-50/40 transition-colors">
-                        <td className="py-2.5 px-3 align-top">
+                        <td className="py-2.5 px-3 align-top whitespace-nowrap">
                           <div className="font-mono tabular-nums font-semibold text-[#1F4E78]">
                             {m.npsn}
                           </div>
                           <div className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                            {m.jenjang}
+                            {m.jenjang} · {m.statusSekolah}
                           </div>
                         </td>
-                        <td className="py-2.5 px-3 align-top break-words">
+                        <td className="py-2.5 px-3 align-top">
                           <div className="font-semibold text-slate-900 leading-snug">
                             {m.namaSekolah}
                           </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">{m.statusSekolah}</div>
                         </td>
-                        <td className="py-2.5 px-3 align-top text-slate-700 break-words leading-snug">
+                        <td className="py-2.5 px-3 align-top text-slate-700 whitespace-nowrap">
                           {m.kabupatenKota}
                         </td>
-                        <td className="py-2.5 px-2.5 align-top">
+                        <td className="py-2.5 px-2.5 align-top whitespace-nowrap">
                           <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200 whitespace-nowrap">
                             Belum Mengirim
                           </span>
                         </td>
                         <td className="py-2.5 px-3 align-top text-slate-400">-</td>
-                        <td className="py-2.5 px-2 align-top text-slate-400">-</td>
-                        <td className="py-2.5 px-3 align-top text-right">
+                        <td className="py-2.5 px-3 align-top text-slate-400">-</td>
+                        <td className="py-2.5 px-3 align-top text-slate-400">-</td>
+                        <td className="py-2.5 px-3 align-top text-slate-400">-</td>
+                        <td className="py-2.5 px-3 align-top text-slate-400">-</td>
+                        <td className="py-2.5 px-3 align-top text-slate-400">-</td>
+                        <td className="py-2.5 px-3 align-top text-slate-400">-</td>
+                        <td className="py-2.5 px-3 align-top text-slate-400">-</td>
+                        <td className="py-2.5 px-3 align-top text-slate-400">-</td>
+                        <td className="py-2.5 px-2.5 align-top text-slate-400">-</td>
+                        <td className="py-2.5 px-3 align-top text-right whitespace-nowrap">
                           {isAdmin ? (
-                            <div className="inline-flex flex-wrap justify-end items-center gap-1">
+                            <div className="inline-flex items-center gap-1">
                               <button
                                 type="button"
                                 onClick={() => onOpenForm(m.jenjang, m.npsn)}
@@ -3934,72 +4246,123 @@ export function DashboardRekapPage({
         )}
 
         {activeDetailTab === 'sekolah' && sekolahStatusFilter === 'sudah' && (
-          <div className="max-h-[480px] overflow-y-auto">
-            <table className="w-full table-fixed text-left border-collapse text-xs">
+          <div className="max-h-[520px] overflow-auto">
+            <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
                 <tr>
                   <th
                     onClick={() => toggleSort('npsn')}
-                    className="w-[12%] py-2.5 px-3 font-semibold cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
                   >
                     NPSN {renderSortIcon('npsn')}
                   </th>
                   <th
                     onClick={() => toggleSort('namaSekolah')}
-                    className="w-[27%] py-2.5 px-3 font-semibold cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[220px]"
                   >
                     Nama Sekolah {renderSortIcon('namaSekolah')}
                   </th>
                   <th
                     onClick={() => toggleSort('kab')}
-                    className="w-[16%] py-2.5 px-3 font-semibold cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[140px]"
                   >
                     Kabupaten / Kota {renderSortIcon('kab')}
                   </th>
                   <th
-                    onClick={() => toggleSort('listrik')}
-                    className="w-[21%] py-2.5 px-3 font-semibold cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    onClick={() => toggleSort('kepemilikan')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[130px]"
                   >
-                    Listrik &amp; Internet {renderSortIcon('listrik')}
+                    Kepemilikan {renderSortIcon('kepemilikan')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('kepsek')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[160px]"
+                  >
+                    Kepala Sekolah {renderSortIcon('kepsek')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('skPendirian')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[155px]"
+                  >
+                    SK Pendirian {renderSortIcon('skPendirian')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('skIzin')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[155px]"
+                  >
+                    SK Izin Operasional {renderSortIcon('skIzin')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('listrik')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[135px]"
+                  >
+                    Listrik &amp; Daya {renderSortIcon('listrik')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('internet')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[165px]"
+                  >
+                    Internet &amp; Provider {renderSortIcon('internet')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('bosp')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[125px]"
+                  >
+                    Partisipasi BOSP {renderSortIcon('bosp')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('alamat')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[210px]"
+                  >
+                    Alamat Lengkap {renderSortIcon('alamat')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('koordinat')}
+                    className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors min-w-[140px]"
+                  >
+                    Koordinat {renderSortIcon('koordinat')}
                   </th>
                   <th
                     onClick={() => toggleSort('updated')}
-                    className="w-[11%] py-2.5 px-2.5 font-semibold cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-2.5 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
                   >
                     Update {renderSortIcon('updated')}
                   </th>
-                  <th className="w-[13%] py-2.5 px-3 font-semibold text-right">Aksi</th>
+                  <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredSudahSekolahTab.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-10 text-center text-slate-500">
+                    <td colSpan={14} className="py-10 text-center text-slate-500">
                       Belum ada satuan pendidikan yang sudah menginput data pada filter ini.
                     </td>
                   </tr>
                 ) : (
                   filteredSudahSekolahTab.map(({ rec }) => {
+                    const id = rec.identitas;
                     const updatedDate = new Date(rec.updatedAt);
                     const livePresence = canViewAdminData ? onlineByNpsn.get(rec.npsn) : undefined;
+                    const coordClean = (id.koordinat || '').trim();
+                    const isLatLng = /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(coordClean);
                     return (
                       <tr
                         key={rec.npsn}
                         onClick={() => openDetailModal(rec, 'identitas')}
                         className="hover:bg-sky-50/50 cursor-pointer transition-colors"
                       >
-                        <td className="py-2.5 px-3 align-top">
+                        <td className="py-2.5 px-3 align-top whitespace-nowrap">
                           <div className="font-mono tabular-nums font-semibold text-[#1F4E78]">
                             {rec.npsn}
                           </div>
                           <div className="text-[11px] font-semibold text-slate-500 mt-0.5">
-                            {rec.identitas.jenjang}
+                            {id.jenjang} · {id.statusSekolah}
                           </div>
                         </td>
-                        <td className="py-2.5 px-3 align-top break-words">
+                        <td className="py-2.5 px-3 align-top">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-semibold text-slate-900 leading-snug">
-                              {rec.identitas.namaSekolah}
+                              {id.namaSekolah}
                             </span>
                             {livePresence && (
                               <>
@@ -4026,41 +4389,102 @@ export function DashboardRekapPage({
                                     ? `Menginput: ${livePresence.currentSection || 'Form'}`
                                     : 'Online'}
                                 </span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onChatOperator(livePresence);
-                                  }}
-                                  title={`Chat langsung dengan operator ${rec.identitas.namaSekolah}`}
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap transition-colors"
-                                >
-                                  <MessageSquare className="w-2.5 h-2.5" />
-                                  Chat
-                                </button>
+                                {isAdmin && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onChatOperator(livePresence);
+                                    }}
+                                    title={`Chat langsung dengan operator ${id.namaSekolah}`}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-600 hover:bg-emerald-700 text-white whitespace-nowrap transition-colors"
+                                  >
+                                    <MessageSquare className="w-2.5 h-2.5" />
+                                    Chat
+                                  </button>
+                                )}
                               </>
                             )}
                           </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                            {rec.identitas.statusSekolah} · Kepsek:{' '}
-                            {rec.identitas.namaKepalaSekolah || '-'}
+                        </td>
+                        <td className="py-2.5 px-3 align-top text-slate-700 whitespace-nowrap">
+                          {id.kabupatenKota}
+                        </td>
+                        <td className="py-2.5 px-3 align-top text-slate-700">
+                          {id.statusKepemilikan || '-'}
+                        </td>
+                        <td className="py-2.5 px-3 align-top text-slate-800 font-medium">
+                          {id.namaKepalaSekolah || '-'}
+                        </td>
+                        <td className="py-2.5 px-3 align-top text-slate-700">
+                          <div className="font-mono text-[11px] break-all">
+                            {id.skPendirian || '-'}
+                          </div>
+                          {id.tglSkPendirian && (
+                            <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                              {id.tglSkPendirian}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 align-top text-slate-700">
+                          <div className="font-mono text-[11px] break-all">
+                            {id.skIzinOperasional || '-'}
+                          </div>
+                          {id.tglSkIzinOperasional && (
+                            <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                              {id.tglSkIzinOperasional}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 align-top whitespace-nowrap">
+                          <div className="text-slate-800 font-medium">{id.sumberListrik || '-'}</div>
+                          <div className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
+                            {formatNumber(id.dayaListrikWatt || 0)} Watt
                           </div>
                         </td>
-                        <td className="py-2.5 px-3 align-top text-slate-700 break-words leading-snug">
-                          {rec.identitas.kabupatenKota}
+                        <td className="py-2.5 px-3 align-top">
+                          {id.layananInternet === 'Ada' ? (
+                            <>
+                              <div className="text-slate-800 font-medium">
+                                {id.jenisKoneksi || 'Ada'}
+                                {id.bandwidthInternet ? ` · ${id.bandwidthInternet}` : ''}
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                {id.internetProvider || '-'}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="text-slate-500">Tidak Ada</span>
+                          )}
                         </td>
-                        <td className="py-2.5 px-3 align-top break-words leading-snug">
-                          <div className="font-mono tabular-nums text-slate-800">
-                            {rec.identitas.sumberListrik} ({formatNumber(rec.identitas.dayaListrikWatt)}{' '}
-                            W)
-                          </div>
-                          <div className="text-[11px] text-slate-500 mt-0.5">
-                            {rec.identitas.layananInternet === 'Ada'
-                              ? `${rec.identitas.jenisKoneksi} · ${rec.identitas.bandwidthInternet || '-'}`
-                              : 'Internet: Tidak Ada'}
-                          </div>
+                        <td className="py-2.5 px-3 align-top text-slate-700 whitespace-nowrap">
+                          {id.partisipasiBosp || '-'}
                         </td>
-                        <td className="py-2.5 px-2.5 align-top font-mono tabular-nums text-[11px] text-slate-500 leading-snug">
+                        <td className="py-2.5 px-3 align-top text-slate-700 leading-snug max-w-[260px]">
+                          {id.alamatLengkap || '-'}
+                        </td>
+                        <td
+                          className="py-2.5 px-3 align-top font-mono text-[11px] whitespace-nowrap"
+                          onClick={(e) => {
+                            if (isLatLng) e.stopPropagation();
+                          }}
+                        >
+                          {isLatLng ? (
+                            <a
+                              href={`https://www.google.com/maps?q=${encodeURIComponent(coordClean)}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[#0D6EFD] hover:underline"
+                              title="Buka di Google Maps"
+                            >
+                              {coordClean}
+                              <ExternalLink className="w-3 h-3 shrink-0" />
+                            </a>
+                          ) : (
+                            <span className="text-slate-600">{coordClean || '-'}</span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-2.5 align-top font-mono tabular-nums text-[11px] text-slate-500 whitespace-nowrap">
                           <div>{updatedDate.toLocaleDateString('id-ID')}</div>
                           <div>
                             {updatedDate.toLocaleTimeString('id-ID', {
@@ -4070,10 +4494,10 @@ export function DashboardRekapPage({
                           </div>
                         </td>
                         <td
-                          className="py-2.5 px-3 align-top text-right"
+                          className="py-2.5 px-3 align-top text-right whitespace-nowrap"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <div className="inline-flex flex-wrap justify-end items-center gap-1">
+                          <div className="inline-flex items-center gap-1">
                             <button
                               type="button"
                               onClick={() => openDetailModal(rec, 'identitas')}
@@ -4082,24 +4506,25 @@ export function DashboardRekapPage({
                               <Eye className="w-3 h-3" />
                               Detail
                             </button>
-                            {!isAdmin && maintenance.enabled ? (
-                              <span
-                                title="Input dan edit ditutup sementara selama Mode Maintenance"
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md cursor-not-allowed"
-                              >
-                                <Lock className="w-3 h-3" />
-                                Terkunci
-                              </span>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => onOpenForm(rec.identitas.jenjang, rec.npsn)}
-                                className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-md"
-                              >
-                                <Pencil className="w-3 h-3" />
-                                Edit
-                              </button>
-                            )}
+                            {!isPresentationMode &&
+                              (!isAdmin && maintenance.enabled ? (
+                                <span
+                                  title="Input dan edit ditutup sementara selama Mode Maintenance"
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md cursor-not-allowed"
+                                >
+                                  <Lock className="w-3 h-3" />
+                                  Terkunci
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenForm(id.jenjang, rec.npsn)}
+                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-md"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                  Edit
+                                </button>
+                              ))}
                             {isAdmin && (
                               <>
                                 <button
@@ -4107,16 +4532,16 @@ export function DashboardRekapPage({
                                   onClick={() =>
                                     onChatOperator({
                                       npsn: rec.npsn,
-                                      namaSekolah: rec.identitas.namaSekolah,
-                                      jenjang: rec.identitas.jenjang,
-                                      kabupatenKota: rec.identitas.kabupatenKota,
+                                      namaSekolah: id.namaSekolah,
+                                      jenjang: id.jenjang,
+                                      kabupatenKota: id.kabupatenKota,
                                       activity: livePresence?.activity || 'online',
                                       currentSection: livePresence?.currentSection || '',
                                       sessionId: livePresence?.sessionId || '',
                                       lastActiveMs: livePresence?.lastActiveMs || Date.now(),
                                     })
                                   }
-                                  title={`Kirim pesan ke ${rec.identitas.namaSekolah}`}
+                                  title={`Kirim pesan ke ${id.namaSekolah}`}
                                   className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md"
                                 >
                                   <MessageSquare className="w-3 h-3" />
@@ -4127,11 +4552,11 @@ export function DashboardRekapPage({
                                   onClick={() =>
                                     setDeleteSchoolTarget({
                                       npsn: rec.npsn,
-                                      namaSekolah: rec.identitas.namaSekolah,
-                                      jenjang: rec.identitas.jenjang,
+                                      namaSekolah: id.namaSekolah,
+                                      jenjang: id.jenjang,
                                     })
                                   }
-                                  title={`Hapus data laporan ${rec.identitas.namaSekolah}`}
+                                  title={`Hapus data laporan ${id.namaSekolah}`}
                                   className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-md"
                                 >
                                   <Trash2 className="w-3 h-3" />
@@ -4300,6 +4725,18 @@ export function DashboardRekapPage({
                     Siswa {renderSortIcon('siswa')}
                   </th>
                   <th
+                    onClick={() => toggleSort('mampuTidak')}
+                    className="py-2.5 px-2.5 font-semibold text-right cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Mampu {renderSortIcon('mampuTidak')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('mampuBantuan')}
+                    className="py-2.5 px-2.5 font-semibold text-right cursor-pointer leading-tight max-w-[96px] select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Mampu PIP/KIP {renderSortIcon('mampuBantuan')}
+                  </th>
+                  <th
                     onClick={() => toggleSort('pip')}
                     className="py-2.5 px-2.5 font-semibold text-right cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
                   >
@@ -4353,12 +4790,19 @@ export function DashboardRekapPage({
               <tbody className="divide-y divide-slate-100">
                 {filteredSchoolsTab.length === 0 ? (
                   <tr>
-                    <td colSpan={canViewAdminData ? 12 : 11} className="py-10 text-center text-slate-500">
+                    <td colSpan={canViewAdminData ? 14 : 13} className="py-10 text-center text-slate-500">
                       Belum ada data sekolah.
                     </td>
                   </tr>
                 ) : (
-                  filteredSchoolsTab.map(({ rec, stats }) => (
+                  filteredSchoolsTab.map(({ rec, stats }) => {
+                    const sMampu = Math.max(0, Number(stats.rekapSiswa.siswaMampu) || 0);
+                    const mBantuan = Math.min(
+                      sMampu,
+                      Math.max(0, Number(stats.rekapSiswa.mampuBantuan) || 0)
+                    );
+                    const mTidak = Math.max(0, sMampu - mBantuan);
+                    return (
                     <tr
                       key={rec.npsn}
                       onClick={() => openDetailModal(rec, 'rekapSiswa')}
@@ -4387,6 +4831,12 @@ export function DashboardRekapPage({
                       </td>
                       <td className="py-2.5 px-2.5 text-right font-mono tabular-nums font-semibold">
                         {formatNumber(stats.rekapSiswa.totalSiswa)}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-slate-600">
+                        {formatNumber(mTidak)}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums font-semibold text-violet-700">
+                        {formatNumber(mBantuan)}
                       </td>
                       <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-[#0D6EFD]">
                         {formatNumber(stats.rekapSiswa.kurangMampuPip)}
@@ -4445,7 +4895,8 @@ export function DashboardRekapPage({
                         )}
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
