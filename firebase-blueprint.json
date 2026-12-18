@@ -1,0 +1,1249 @@
+{
+  "entities": {
+    "Admin": {
+      "title": "Admin",
+      "description": "Administrator Dinas Pendidikan Provinsi Sulawesi Tenggara",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["email", "name", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Profil pengguna operator sekolah atau admin dinas (terisolasi per pemilik)",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["operator", "admin"]
+        },
+        "activeSchoolId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "role", "activeSchoolId", "createdAt", "updatedAt"]
+    },
+    "School": {
+      "title": "School",
+      "description": "Tab 1: Identitas sekolah SMA, SMK, dan SLB di Sulawesi Tenggara",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "npsn": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 12,
+          "pattern": "^[0-9]{8,12}$"
+        },
+        "namaSekolah": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "jenjang": {
+          "type": "string",
+          "enum": ["SMA", "SMK", "SLB"]
+        },
+        "statusSekolah": {
+          "type": "string",
+          "enum": ["Negeri", "Swasta"]
+        },
+        "kabupatenKota": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "kecamatan": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "alamat": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "kodePos": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "namaKepalaSekolah": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "nipKepalaSekolah": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "teleponSekolah": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "emailSekolah": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "namaOperator": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "teleponOperator": {
+          "type": "string",
+          "maxLength": 30
+        },
+        "akreditasi": {
+          "type": "string",
+          "enum": ["A", "B", "C", "Belum Terakreditasi"]
+        },
+        "kurikulum": {
+          "type": "string",
+          "enum": ["Kurikulum Merdeka", "K-13", "Kombinasi"]
+        },
+        "sumberListrik": {
+          "type": "string",
+          "enum": ["PLN", "PLTS / Tenaga Surya", "Genset", "Campuran", "Belum Ada"]
+        },
+        "dayaListrikVa": {
+          "type": "number"
+        },
+        "aksesInternet": {
+          "type": "string",
+          "enum": ["Fiber Optik", "VSAT / Starlink", "Seluler 4G/5G", "Belum Ada"]
+        },
+        "kecepatanInternetMbps": {
+          "type": "number"
+        },
+        "penyediaInternet": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "sumberAir": {
+          "type": "string",
+          "enum": ["PDAM", "Sumur Bor", "Sumur Gali", "Mata Air", "Belum Ada"]
+        },
+        "luasTanahM2": {
+          "type": "number"
+        },
+        "statusTanah": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "statusPendataan": {
+          "type": "string",
+          "enum": ["draft", "submitted", "verified"]
+        },
+        "catatanVerifikasi": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "npsn",
+        "namaSekolah",
+        "jenjang",
+        "statusSekolah",
+        "kabupatenKota",
+        "kecamatan",
+        "alamat",
+        "kodePos",
+        "namaKepalaSekolah",
+        "nipKepalaSekolah",
+        "teleponSekolah",
+        "emailSekolah",
+        "namaOperator",
+        "teleponOperator",
+        "akreditasi",
+        "kurikulum",
+        "sumberListrik",
+        "dayaListrikVa",
+        "aksesInternet",
+        "kecepatanInternetMbps",
+        "penyediaInternet",
+        "sumberAir",
+        "luasTanahM2",
+        "statusTanah",
+        "statusPendataan",
+        "catatanVerifikasi",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Tab 2: Data individu siswa (NISN, Nama, L/P, Tanggal Lahir, Kelas, Mampu/Tidak Mampu, Penerima PIP/KIP/Tidak Menerima)",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "nisn": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "pattern": "^[0-9A-Za-z\\-]+$"
+        },
+        "nama": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "jenisKelamin": {
+          "type": "string",
+          "enum": ["L", "P"]
+        },
+        "tanggalLahir": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "kelas": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "statusEkonomi": {
+          "type": "string",
+          "enum": ["Mampu", "Tidak Mampu"]
+        },
+        "statusBantuan": {
+          "type": "string",
+          "enum": ["Penerima PIP", "Penerima KIP", "Tidak Menerima KIP/PIP"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "schoolId",
+        "nisn",
+        "nama",
+        "jenisKelamin",
+        "tanggalLahir",
+        "kelas",
+        "statusEkonomi",
+        "statusBantuan",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Building": {
+      "title": "Building",
+      "description": "Tab 3: Data gedung dan ruang sekolah beserta kondisi (Baik, Rusak Ringan, Rusak Berat)",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "kodeGedung": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "namaGedung": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "jenisRuang": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "jumlahUnit": {
+          "type": "number"
+        },
+        "luasM2": {
+          "type": "number"
+        },
+        "tahunBangun": {
+          "type": "number"
+        },
+        "kondisi": {
+          "type": "string",
+          "enum": ["Baik", "Rusak Ringan", "Rusak Berat"]
+        },
+        "keterangan": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "schoolId",
+        "kodeGedung",
+        "namaGedung",
+        "jenisRuang",
+        "jumlahUnit",
+        "luasM2",
+        "tahunBangun",
+        "kondisi",
+        "keterangan",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Equipment": {
+      "title": "Equipment",
+      "description": "Tab 4: Data peralatan dalam gedung/ruang beserta rincian kondisi Baik, Rusak Ringan, Rusak Berat",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "buildingId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "namaGedung": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "namaAlat": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 140
+        },
+        "kategoriAlat": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "jumlahBaik": {
+          "type": "number"
+        },
+        "jumlahRusakRingan": {
+          "type": "number"
+        },
+        "jumlahRusakBerat": {
+          "type": "number"
+        },
+        "kondisiDominan": {
+          "type": "string",
+          "enum": ["Baik", "Rusak Ringan", "Rusak Berat"]
+        },
+        "tahunPerolehan": {
+          "type": "number"
+        },
+        "sumberDana": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "keterangan": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "schoolId",
+        "buildingId",
+        "namaGedung",
+        "namaAlat",
+        "kategoriAlat",
+        "jumlahBaik",
+        "jumlahRusakRingan",
+        "jumlahRusakBerat",
+        "kondisiDominan",
+        "tahunPerolehan",
+        "sumberDana",
+        "keterangan",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Proposal": {
+      "title": "Proposal",
+      "description": "Tab 5: Usulan kebutuhan sarana prasarana berupa Gedung/Ruang atau Peralatan",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "jenisUsulan": {
+          "type": "string",
+          "enum": ["Gedung / Ruang", "Peralatan"]
+        },
+        "namaUsulan": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "jenisPengadaan": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "jumlah": {
+          "type": "number"
+        },
+        "satuan": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "prioritas": {
+          "type": "string",
+          "enum": ["Mendesak", "Tinggi", "Sedang"]
+        },
+        "estimasiAnggaran": {
+          "type": "number"
+        },
+        "alasanKebutuhan": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 600
+        },
+        "statusUsulan": {
+          "type": "string",
+          "enum": ["Diusulkan", "Diproses Dinas", "Disetujui", "Ditolak"]
+        },
+        "catatanDinas": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "schoolId",
+        "jenisUsulan",
+        "namaUsulan",
+        "jenisPengadaan",
+        "jumlah",
+        "satuan",
+        "prioritas",
+        "estimasiAnggaran",
+        "alasanKebutuhan",
+        "statusUsulan",
+        "catatanDinas",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Extracurricular": {
+      "title": "Extracurricular",
+      "description": "Tab 6: Data kegiatan ekstrakurikuler sekolah",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "namaEkskul": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "kategori": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "pembina": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "jumlahPesertaL": {
+          "type": "number"
+        },
+        "jumlahPesertaP": {
+          "type": "number"
+        },
+        "jadwalLatihan": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "statusAktif": {
+          "type": "string",
+          "enum": ["Aktif", "Tidak Aktif"]
+        },
+        "prestasiTerakhir": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "sarprasTersedia": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "jumlahAda": {
+          "type": "number"
+        },
+        "kondisiSarpras": {
+          "type": "string",
+          "enum": ["", "Baik", "Rusak Ringan", "Rusak Berat", "Tidak Ada"]
+        },
+        "kebutuhanBelumTerpenuhi": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "jumlahButuh": {
+          "type": "number"
+        },
+        "tindakLanjut": {
+          "type": "string",
+          "enum": ["", "Pengadaan Baru", "Perbaikan", "Penambahan", "Penggantian"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "schoolId",
+        "namaEkskul",
+        "kategori",
+        "pembina",
+        "jumlahPesertaL",
+        "jumlahPesertaP",
+        "jadwalLatihan",
+        "statusAktif",
+        "prestasiTerakhir",
+        "sarprasTersedia",
+        "jumlahAda",
+        "kondisiSarpras",
+        "kebutuhanBelumTerpenuhi",
+        "jumlahButuh",
+        "tindakLanjut",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NpsnRegistry": {
+      "title": "NpsnRegistry",
+      "description": "Indeks keunikan NPSN global lintas operator untuk mencegah input sekolah dobel",
+      "type": "object",
+      "properties": {
+        "npsn": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 12,
+          "pattern": "^[0-9]{8,12}$"
+        },
+        "schoolId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "namaSekolah": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "kabupatenKota": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "npsn",
+        "schoolId",
+        "ownerId",
+        "namaSekolah",
+        "kabupatenKota",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortalSchool": {
+      "title": "PortalSchool",
+      "description": "Data rekap publik satuan pendidikan (tanpa PII operator atau daftar siswa individu) untuk Portal Pendataan Pendidikan Sulawesi Tenggara",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "npsn": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[0-9]{8}$"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"]
+        },
+        "identitas": {
+          "type": "object",
+          "description": "Identitas non-PII satuan pendidikan (jenjang, status, kab/kota, legalitas, listrik, internet, BOSP, alamat)"
+        },
+        "rekapSiswa": {
+          "type": "object",
+          "description": "Rekap agregat peserta didik (total, L/P, PIP, KIP, belum PIP/KIP, total KM)"
+        },
+        "gedung": {
+          "type": "array",
+          "description": "Daftar kondisi gedung & ruang (maksimal 120 baris)"
+        },
+        "peralatan": {
+          "type": "array",
+          "description": "Daftar kondisi peralatan (maksimal 500 baris)"
+        },
+        "usulan": {
+          "type": "array",
+          "description": "Daftar usulan kebutuhan sarpras (maksimal 500 baris)"
+        },
+        "ekskul": {
+          "type": "array",
+          "description": "Daftar ekstrakurikuler (maksimal 200 baris)"
+        },
+        "passwordEnabled": {
+          "type": "boolean"
+        },
+        "studentChunkCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "npsn",
+        "visibility",
+        "identitas",
+        "rekapSiswa",
+        "gedung",
+        "peralatan",
+        "usulan",
+        "ekskul",
+        "passwordEnabled",
+        "studentChunkCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortalOperatorPrivate": {
+      "title": "PortalOperatorPrivate",
+      "description": "Informasi privat operator sekolah (nama operator, WA operator, hash password operator) yang terisolasi dari publik",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "npsn": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[0-9]{8}$"
+        },
+        "namaOperator": {
+          "type": "string",
+          "maxLength": 140
+        },
+        "waOperator": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "passwordEnabled": {
+          "type": "boolean"
+        },
+        "operatorPasswordHash": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "npsn",
+        "namaOperator",
+        "waOperator",
+        "passwordEnabled",
+        "operatorPasswordHash",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortalStudentChunk": {
+      "title": "PortalStudentChunk",
+      "description": "Batch data individu siswa (maksimal 250 siswa per dokumen) yang terisolasi untuk pemilik sekolah & Admin",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "npsn": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[0-9]{8}$"
+        },
+        "chunkIndex": {
+          "type": "number"
+        },
+        "items": {
+          "type": "array",
+          "description": "Array data individu siswa (maksimal 250 item)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "npsn",
+        "chunkIndex",
+        "items",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortalMasterChunk": {
+      "title": "PortalMasterChunk",
+      "description": "Batch daftar referensi Satuan Pendidikan Provinsi Sultra (maksimal 350 sekolah per dokumen)",
+      "type": "object",
+      "properties": {
+        "visibility": {
+          "type": "string",
+          "enum": ["public"]
+        },
+        "chunkIndex": {
+          "type": "number"
+        },
+        "totalChunks": {
+          "type": "number"
+        },
+        "items": {
+          "type": "array",
+          "description": "Daftar referensi sekolah non-PII (NPSN, Nama, Jenjang, Status, Kab/Kota)"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "visibility",
+        "chunkIndex",
+        "totalChunks",
+        "items",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortalChatThread": {
+      "title": "PortalChatThread",
+      "description": "Utas percakapan dukungan dua arah antara operator sekolah (UID Google atau op_<npsn>) dan Admin Dinas Pendidikan",
+      "type": "object",
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "npsn": {
+          "type": "string",
+          "maxLength": 8,
+          "pattern": "^$|^[0-9]{8}$"
+        },
+        "namaSekolah": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "lastMessage": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "lastSenderRole": {
+          "type": "string",
+          "enum": ["operator", "admin"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "resolved"]
+        },
+        "unreadByAdmin": {
+          "type": "number"
+        },
+        "unreadByOperator": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "threadId",
+        "ownerId",
+        "senderName",
+        "npsn",
+        "namaSekolah",
+        "lastMessage",
+        "lastSenderRole",
+        "status",
+        "unreadByAdmin",
+        "unreadByOperator",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortalChatMessage": {
+      "title": "PortalChatMessage",
+      "description": "Pesan individual dalam utas Chat Admin (immutabel setelah dikirim)",
+      "type": "object",
+      "properties": {
+        "threadId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "senderName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["operator", "admin"]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "threadId",
+        "ownerId",
+        "senderUid",
+        "senderName",
+        "senderRole",
+        "text",
+        "createdAt"
+      ]
+    },
+    "PortalOperatorAuth": {
+      "title": "PortalOperatorAuth",
+      "description": "Kredensial hash sandi login operator sekolah per NPSN (default awal = NPSN jika dokumen belum ada, tanpa sandi teks polos)",
+      "type": "object",
+      "properties": {
+        "npsn": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[0-9]{8}$"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "passwordHash": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "isCustomPassword": {
+          "type": "boolean"
+        },
+        "resetByAdmin": {
+          "type": "boolean"
+        },
+        "updatedByRole": {
+          "type": "string",
+          "enum": ["operator", "admin"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "npsn",
+        "ownerId",
+        "passwordHash",
+        "isCustomPassword",
+        "resetByAdmin",
+        "updatedByRole",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortalMaintenanceConfig": {
+      "title": "PortalMaintenanceConfig",
+      "description": "Konfigurasi Mode Maintenance global portal (hanya diubah Admin Dinas, dibaca publik untuk mengunci input operator saat pemeliharaan)",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "estimatedUntil": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "enabled",
+        "title",
+        "message",
+        "estimatedUntil",
+        "updatedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortalOperatorPresence": {
+      "title": "PortalOperatorPresence",
+      "description": "Status kehadiran real-time operator sekolah yang sedang online atau menginput data (tanpa PII, dipantau oleh Admin Dinas)",
+      "type": "object",
+      "properties": {
+        "npsn": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 8,
+          "pattern": "^[0-9]{8}$"
+        },
+        "namaSekolah": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "jenjang": {
+          "type": "string",
+          "enum": ["SMA", "SMK", "SLB"]
+        },
+        "kabupatenKota": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "activity": {
+          "type": "string",
+          "enum": ["online", "inputting", "offline"]
+        },
+        "currentSection": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastActiveAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "npsn",
+        "namaSekolah",
+        "jenjang",
+        "kabupatenKota",
+        "activity",
+        "currentSection",
+        "sessionId",
+        "lastActiveAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/Admin" },
+      "description": "Daftar administrator Dinas Pendidikan Provinsi Sulawesi Tenggara"
+    },
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Profil pengguna operator sekolah (PII terisolasi untuk pemilik & admin)"
+    },
+    "/npsnIndex/{npsn}": {
+      "schema": { "$ref": "#/entities/NpsnRegistry" },
+      "description": "Indeks keunikan NPSN sekolah lintas operator untuk mencegah input ganda"
+    },
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/School" },
+      "description": "Identitas pokok sekolah SMA, SMK, dan SLB Sulawesi Tenggara"
+    },
+    "/schools/{schoolId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Data individu siswa: NISN, Nama, L/P, Tanggal Lahir, Kelas, Mampu/Tidak Mampu, Penerima PIP/KIP/Tidak Menerima"
+    },
+    "/schools/{schoolId}/buildings/{buildingId}": {
+      "schema": { "$ref": "#/entities/Building" },
+      "description": "Data gedung dan ruangan sekolah beserta kondisinya"
+    },
+    "/schools/{schoolId}/equipment/{equipmentId}": {
+      "schema": { "$ref": "#/entities/Equipment" },
+      "description": "Data peralatan dalam tiap gedung/ruang beserta kondisinya"
+    },
+    "/schools/{schoolId}/proposals/{proposalId}": {
+      "schema": { "$ref": "#/entities/Proposal" },
+      "description": "Usulan kebutuhan gedung/ruang dan peralatan dari sekolah"
+    },
+    "/schools/{schoolId}/extracurriculars/{ekskulId}": {
+      "schema": { "$ref": "#/entities/Extracurricular" },
+      "description": "Data kegiatan ekstrakurikuler sekolah"
+    },
+    "/portalSchools/{npsn}": {
+      "schema": { "$ref": "#/entities/PortalSchool" },
+      "description": "Data publik rekap sekolah Portal Pendataan Pendidikan Provinsi Sulawesi Tenggara (non-PII)"
+    },
+    "/portalSchools/{npsn}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PortalOperatorPrivate" },
+      "description": "Data kontak & sandi operator sekolah (PII terisolasi khusus pemilik & Admin)"
+    },
+    "/portalSchools/{npsn}/studentChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/PortalStudentChunk" },
+      "description": "Batch data individu siswa (PII terisolasi khusus pemilik & Admin)"
+    },
+    "/portalMasterChunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/PortalMasterChunk" },
+      "description": "Database referensi Satuan Pendidikan Provinsi Sulawesi Tenggara (non-PII, edit khusus Admin)"
+    },
+    "/portalChatThreads/{threadId}": {
+      "schema": { "$ref": "#/entities/PortalChatThread" },
+      "description": "Utas Chat Admin per UID operator sekolah (privat antara operator pemilik & Admin)"
+    },
+    "/portalChatThreads/{threadId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/PortalChatMessage" },
+      "description": "Riwayat pesan Chat Admin yang tidak dapat diubah setelah dikirim"
+    },
+    "/portalOperatorAuth/{npsn}": {
+      "schema": { "$ref": "#/entities/PortalOperatorAuth" },
+      "description": "Hash kredensial login operator sekolah per NPSN (list & delete khusus Admin)"
+    },
+    "/portalSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/PortalMaintenanceConfig" },
+      "description": "Pengaturan sistem global seperti Mode Maintenance untuk mengunci input operator (baca publik, tulis khusus Admin)"
+    },
+    "/portalPresence/{npsn}": {
+      "schema": { "$ref": "#/entities/PortalOperatorPresence" },
+      "description": "Status kehadiran real-time operator sekolah yang sedang online atau menginput data (list khusus Admin Dinas)"
+    }
+  }
+}

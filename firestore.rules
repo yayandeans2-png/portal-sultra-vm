@@ -1,0 +1,1473 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL PRIMITIVES
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidNpsnId(npsn) {
+      return npsn is string && npsn.size() >= 8 && npsn.size() <= 12 && npsn.matches('^[0-9]{8,12}$');
+    }
+
+    function isValidPortalNpsn(npsn) {
+      return npsn is string && npsn.size() == 8 && npsn.matches('^[0-9]{8}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        (request.auth.token.email is string && request.auth.token.email.lower() == 'yayandeans2@gmail.com') ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isStringBounded(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNumberBounded(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    // Master Gate helpers: relational sync to parent school document
+    function getSchool(schoolId) {
+      return get(/databases/$(database)/documents/schools/$(schoolId));
+    }
+
+    function schoolExists(schoolId) {
+      return exists(/databases/$(database)/documents/schools/$(schoolId));
+    }
+
+    function isSchoolOwner(schoolId) {
+      return isVerified() && getSchool(schoolId).data.ownerId == request.auth.uid;
+    }
+
+    function isSchoolEditableByOwner(schoolId) {
+      return isVerified() && schoolExists(schoolId) && getSchool(schoolId).data.ownerId == request.auth.uid;
+    }
+
+    // Master Gate helpers for /portalSchools/{npsn}
+    function getPortalSchool(npsn) {
+      return get(/databases/$(database)/documents/portalSchools/$(npsn));
+    }
+
+    function portalSchoolExists(npsn) {
+      return exists(/databases/$(database)/documents/portalSchools/$(npsn));
+    }
+
+    function portalSchoolExistsAfter(npsn) {
+      return existsAfter(/databases/$(database)/documents/portalSchools/$(npsn));
+    }
+
+    function getPortalSchoolAfter(npsn) {
+      return getAfter(/databases/$(database)/documents/portalSchools/$(npsn));
+    }
+
+    function isPortalSchoolOwner(npsn) {
+      return isVerified() && portalSchoolExists(npsn) && getPortalSchool(npsn).data.ownerId == request.auth.uid;
+    }
+
+    function isPortalSchoolOwnerAfter(npsn) {
+      return isVerified() && portalSchoolExistsAfter(npsn) && getPortalSchoolAfter(npsn).data.ownerId == request.auth.uid;
+    }
+
+    function portalOperatorAuthExists(npsn) {
+      return exists(/databases/$(database)/documents/portalOperatorAuth/$(npsn));
+    }
+
+    function getPortalOperatorAuth(npsn) {
+      return get(/databases/$(database)/documents/portalOperatorAuth/$(npsn));
+    }
+
+    function isPortalOperatorAccountOwner(npsn) {
+      return isVerified() &&
+        portalOperatorAuthExists(npsn) &&
+        getPortalOperatorAuth(npsn).data.ownerId == request.auth.uid &&
+        getPortalOperatorAuth(npsn).data.resetByAdmin == false;
+    }
+
+    function isValidOperatorPinHash(npsn, hashVal) {
+      return hashVal is string && hashVal.size() >= 1 && hashVal.size() <= 128 && (
+        !portalOperatorAuthExists(npsn) ||
+        getPortalOperatorAuth(npsn).data.passwordHash == hashVal
+      );
+    }
+
+    function hasVerifiedOperatorPrivateRecord(npsn) {
+      return exists(/databases/$(database)/documents/portalSchools/$(npsn)/private/operator) && (
+        !portalOperatorAuthExists(npsn)
+          ? get(/databases/$(database)/documents/portalSchools/$(npsn)/private/operator).data.operatorPasswordHash.size() >= 1
+          : get(/databases/$(database)/documents/portalSchools/$(npsn)/private/operator).data.operatorPasswordHash == getPortalOperatorAuth(npsn).data.passwordHash
+      );
+    }
+
+    // Master Gate helper for /portalChatThreads/{threadId}
+    function chatThreadExistsAfter(threadId) {
+      return existsAfter(/databases/$(database)/documents/portalChatThreads/$(threadId));
+    }
+
+    function isOperatorNpsnThreadId(threadId) {
+      return threadId is string && threadId.size() == 11 && threadId.matches('^op_[0-9]{8}$');
+    }
+
+    // Master Gate helper for Maintenance Mode (/portalSettings/maintenance)
+    function isMaintenanceActive() {
+      return exists(/databases/$(database)/documents/portalSettings/maintenance) &&
+        get(/databases/$(database)/documents/portalSettings/maintenance).data.enabled == true;
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (Synchronized verbatim with firebase-blueprint.json)
+    // =========================================================================
+    function isValidUserProfile(data, uid) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'role', 'activeSchoolId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'role', 'activeSchoolId', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid == uid &&
+        isValidId(data.uid) &&
+        isStringBounded(data.displayName, 1, 120) &&
+        isStringBounded(data.email, 3, 200) &&
+        data.role in ['operator', 'admin'] &&
+        isStringBounded(data.activeSchoolId, 0, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSchool(data) {
+      return data.keys().hasAll([
+          'ownerId', 'npsn', 'namaSekolah', 'jenjang', 'statusSekolah',
+          'kabupatenKota', 'kecamatan', 'alamat', 'kodePos',
+          'namaKepalaSekolah', 'nipKepalaSekolah', 'teleponSekolah', 'emailSekolah',
+          'namaOperator', 'teleponOperator', 'akreditasi', 'kurikulum',
+          'sumberListrik', 'dayaListrikVa', 'aksesInternet', 'kecepatanInternetMbps',
+          'penyediaInternet', 'sumberAir', 'luasTanahM2', 'statusTanah',
+          'statusPendataan', 'catatanVerifikasi', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'npsn', 'namaSekolah', 'jenjang', 'statusSekolah',
+          'kabupatenKota', 'kecamatan', 'alamat', 'kodePos',
+          'namaKepalaSekolah', 'nipKepalaSekolah', 'teleponSekolah', 'emailSekolah',
+          'namaOperator', 'teleponOperator', 'akreditasi', 'kurikulum',
+          'sumberListrik', 'dayaListrikVa', 'aksesInternet', 'kecepatanInternetMbps',
+          'penyediaInternet', 'sumberAir', 'luasTanahM2', 'statusTanah',
+          'statusPendataan', 'catatanVerifikasi', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        isStringBounded(data.npsn, 8, 12) && data.npsn.matches('^[0-9]{8,12}$') &&
+        isStringBounded(data.namaSekolah, 3, 160) &&
+        data.jenjang in ['SMA', 'SMK', 'SLB'] &&
+        data.statusSekolah in ['Negeri', 'Swasta'] &&
+        isStringBounded(data.kabupatenKota, 3, 80) &&
+        isStringBounded(data.kecamatan, 0, 80) &&
+        isStringBounded(data.alamat, 0, 300) &&
+        isStringBounded(data.kodePos, 0, 10) &&
+        isStringBounded(data.namaKepalaSekolah, 0, 120) &&
+        isStringBounded(data.nipKepalaSekolah, 0, 30) &&
+        isStringBounded(data.teleponSekolah, 0, 30) &&
+        isStringBounded(data.emailSekolah, 0, 150) &&
+        isStringBounded(data.namaOperator, 0, 120) &&
+        isStringBounded(data.teleponOperator, 0, 30) &&
+        data.akreditasi in ['A', 'B', 'C', 'Belum Terakreditasi'] &&
+        data.kurikulum in ['Kurikulum Merdeka', 'K-13', 'Kombinasi'] &&
+        data.sumberListrik in ['PLN', 'PLTS / Tenaga Surya', 'Genset', 'Campuran', 'Belum Ada'] &&
+        isNumberBounded(data.dayaListrikVa, 0, 1000000) &&
+        data.aksesInternet in ['Fiber Optik', 'VSAT / Starlink', 'Seluler 4G/5G', 'Belum Ada'] &&
+        isNumberBounded(data.kecepatanInternetMbps, 0, 10000) &&
+        isStringBounded(data.penyediaInternet, 0, 80) &&
+        data.sumberAir in ['PDAM', 'Sumur Bor', 'Sumur Gali', 'Mata Air', 'Belum Ada'] &&
+        isNumberBounded(data.luasTanahM2, 0, 5000000) &&
+        isStringBounded(data.statusTanah, 0, 100) &&
+        data.statusPendataan in ['draft', 'submitted', 'verified'] &&
+        isStringBounded(data.catatanVerifikasi, 0, 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data, schoolId) {
+      return data.keys().hasAll([
+          'ownerId', 'schoolId', 'nisn', 'nama', 'jenisKelamin',
+          'tanggalLahir', 'kelas', 'statusEkonomi', 'statusBantuan',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'schoolId', 'nisn', 'nama', 'jenisKelamin',
+          'tanggalLahir', 'kelas', 'statusEkonomi', 'statusBantuan',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.schoolId == schoolId &&
+        isValidId(data.schoolId) &&
+        isStringBounded(data.nisn, 1, 20) && data.nisn.matches('^[0-9A-Za-z\\-]+$') &&
+        isStringBounded(data.nama, 2, 140) &&
+        data.jenisKelamin in ['L', 'P'] &&
+        isStringBounded(data.tanggalLahir, 4, 20) &&
+        isStringBounded(data.kelas, 1, 60) &&
+        data.statusEkonomi in ['Mampu', 'Tidak Mampu'] &&
+        data.statusBantuan in ['Penerima PIP', 'Penerima KIP', 'Tidak Menerima KIP/PIP'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBuilding(data, schoolId) {
+      return data.keys().hasAll([
+          'ownerId', 'schoolId', 'kodeGedung', 'namaGedung', 'jenisRuang',
+          'jumlahUnit', 'luasM2', 'tahunBangun', 'kondisi', 'keterangan',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'schoolId', 'kodeGedung', 'namaGedung', 'jenisRuang',
+          'jumlahUnit', 'luasM2', 'tahunBangun', 'kondisi', 'keterangan',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.schoolId == schoolId &&
+        isValidId(data.schoolId) &&
+        isStringBounded(data.kodeGedung, 0, 40) &&
+        isStringBounded(data.namaGedung, 2, 120) &&
+        isStringBounded(data.jenisRuang, 2, 80) &&
+        isNumberBounded(data.jumlahUnit, 1, 500) &&
+        isNumberBounded(data.luasM2, 0, 100000) &&
+        isNumberBounded(data.tahunBangun, 1945, 2035) &&
+        data.kondisi in ['Baik', 'Rusak Ringan', 'Rusak Berat'] &&
+        isStringBounded(data.keterangan, 0, 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEquipment(data, schoolId) {
+      return data.keys().hasAll([
+          'ownerId', 'schoolId', 'buildingId', 'namaGedung', 'namaAlat',
+          'kategoriAlat', 'jumlahBaik', 'jumlahRusakRingan', 'jumlahRusakBerat',
+          'kondisiDominan', 'tahunPerolehan', 'sumberDana', 'keterangan',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'schoolId', 'buildingId', 'namaGedung', 'namaAlat',
+          'kategoriAlat', 'jumlahBaik', 'jumlahRusakRingan', 'jumlahRusakBerat',
+          'kondisiDominan', 'tahunPerolehan', 'sumberDana', 'keterangan',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.schoolId == schoolId &&
+        isValidId(data.schoolId) &&
+        isStringBounded(data.buildingId, 0, 128) &&
+        isStringBounded(data.namaGedung, 1, 120) &&
+        isStringBounded(data.namaAlat, 2, 140) &&
+        isStringBounded(data.kategoriAlat, 2, 80) &&
+        isNumberBounded(data.jumlahBaik, 0, 100000) &&
+        isNumberBounded(data.jumlahRusakRingan, 0, 100000) &&
+        isNumberBounded(data.jumlahRusakBerat, 0, 100000) &&
+        data.kondisiDominan in ['Baik', 'Rusak Ringan', 'Rusak Berat'] &&
+        isNumberBounded(data.tahunPerolehan, 1970, 2035) &&
+        isStringBounded(data.sumberDana, 0, 60) &&
+        isStringBounded(data.keterangan, 0, 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidProposal(data, schoolId) {
+      return data.keys().hasAll([
+          'ownerId', 'schoolId', 'jenisUsulan', 'namaUsulan', 'jenisPengadaan',
+          'jumlah', 'satuan', 'prioritas', 'estimasiAnggaran', 'alasanKebutuhan',
+          'statusUsulan', 'catatanDinas', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'schoolId', 'jenisUsulan', 'namaUsulan', 'jenisPengadaan',
+          'jumlah', 'satuan', 'prioritas', 'estimasiAnggaran', 'alasanKebutuhan',
+          'statusUsulan', 'catatanDinas', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.schoolId == schoolId &&
+        isValidId(data.schoolId) &&
+        data.jenisUsulan in ['Gedung / Ruang', 'Peralatan'] &&
+        isStringBounded(data.namaUsulan, 3, 160) &&
+        isStringBounded(data.jenisPengadaan, 2, 80) &&
+        isNumberBounded(data.jumlah, 1, 100000) &&
+        isStringBounded(data.satuan, 1, 30) &&
+        data.prioritas in ['Mendesak', 'Tinggi', 'Sedang'] &&
+        isNumberBounded(data.estimasiAnggaran, 0, 100000000000) &&
+        isStringBounded(data.alasanKebutuhan, 3, 600) &&
+        data.statusUsulan in ['Diusulkan', 'Diproses Dinas', 'Disetujui', 'Ditolak'] &&
+        isStringBounded(data.catatanDinas, 0, 400) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidExtracurricular(data, schoolId) {
+      return data.keys().hasAll([
+          'ownerId', 'schoolId', 'namaEkskul', 'kategori', 'pembina',
+          'jumlahPesertaL', 'jumlahPesertaP', 'jadwalLatihan', 'statusAktif',
+          'prestasiTerakhir', 'sarprasTersedia', 'jumlahAda', 'kondisiSarpras',
+          'kebutuhanBelumTerpenuhi', 'jumlahButuh', 'tindakLanjut',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'schoolId', 'namaEkskul', 'kategori', 'pembina',
+          'jumlahPesertaL', 'jumlahPesertaP', 'jadwalLatihan', 'statusAktif',
+          'prestasiTerakhir', 'sarprasTersedia', 'jumlahAda', 'kondisiSarpras',
+          'kebutuhanBelumTerpenuhi', 'jumlahButuh', 'tindakLanjut',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.schoolId == schoolId &&
+        isValidId(data.schoolId) &&
+        isStringBounded(data.namaEkskul, 2, 120) &&
+        isStringBounded(data.kategori, 2, 80) &&
+        isStringBounded(data.pembina, 0, 120) &&
+        isNumberBounded(data.jumlahPesertaL, 0, 5000) &&
+        isNumberBounded(data.jumlahPesertaP, 0, 5000) &&
+        isStringBounded(data.jadwalLatihan, 0, 120) &&
+        data.statusAktif in ['Aktif', 'Tidak Aktif'] &&
+        isStringBounded(data.prestasiTerakhir, 0, 300) &&
+        isStringBounded(data.sarprasTersedia, 0, 200) &&
+        isNumberBounded(data.jumlahAda, 0, 100000) &&
+        data.kondisiSarpras in ['', 'Baik', 'Rusak Ringan', 'Rusak Berat', 'Tidak Ada'] &&
+        isStringBounded(data.kebutuhanBelumTerpenuhi, 0, 200) &&
+        isNumberBounded(data.jumlahButuh, 0, 100000) &&
+        data.tindakLanjut in ['', 'Pengadaan Baru', 'Perbaikan', 'Penambahan', 'Penggantian'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNpsnRegistry(data, npsn) {
+      return data.keys().hasAll([
+          'npsn', 'schoolId', 'ownerId', 'namaSekolah', 'kabupatenKota',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'npsn', 'schoolId', 'ownerId', 'namaSekolah', 'kabupatenKota',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.npsn == npsn &&
+        isValidNpsnId(data.npsn) &&
+        isValidId(data.schoolId) &&
+        isValidId(data.ownerId) &&
+        isStringBounded(data.namaSekolah, 3, 160) &&
+        isStringBounded(data.kabupatenKota, 3, 80) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // PORTAL PENDATAAN PENDIDIKAN VALIDATION BLUEPRINTS
+    // -------------------------------------------------------------------------
+    function isValidPortalIdentitas(ident, npsn) {
+      return ident is map &&
+        ident.keys().hasAll([
+          'jenjang', 'npsn', 'namaSekolah', 'statusSekolah', 'statusKepemilikan',
+          'kabupatenKota', 'namaKepalaSekolah', 'skPendirian', 'tglSkPendirian',
+          'skIzinOperasional', 'tglSkIzinOperasional', 'sumberListrik', 'dayaListrikWatt',
+          'layananInternet', 'jenisKoneksi', 'internetProvider', 'bandwidthInternet',
+          'partisipasiBosp', 'alamatLengkap'
+        ]) &&
+        ident.keys().hasOnly([
+          'jenjang', 'npsn', 'namaSekolah', 'statusSekolah', 'statusKepemilikan',
+          'kabupatenKota', 'namaKepalaSekolah', 'skPendirian', 'tglSkPendirian',
+          'skIzinOperasional', 'tglSkIzinOperasional', 'sumberListrik', 'dayaListrikWatt',
+          'layananInternet', 'jenisKoneksi', 'internetProvider', 'bandwidthInternet',
+          'partisipasiBosp', 'alamatLengkap'
+        ]) &&
+        ident.jenjang in ['SMA', 'SMK', 'SLB'] &&
+        ident.npsn == npsn &&
+        isStringBounded(ident.namaSekolah, 2, 200) &&
+        ident.statusSekolah in ['Negeri', 'Swasta'] &&
+        isStringBounded(ident.statusKepemilikan, 0, 120) &&
+        isStringBounded(ident.kabupatenKota, 3, 80) &&
+        isStringBounded(ident.namaKepalaSekolah, 0, 160) &&
+        isStringBounded(ident.skPendirian, 0, 120) &&
+        isStringBounded(ident.tglSkPendirian, 0, 40) &&
+        isStringBounded(ident.skIzinOperasional, 0, 120) &&
+        isStringBounded(ident.tglSkIzinOperasional, 0, 40) &&
+        isStringBounded(ident.sumberListrik, 0, 80) &&
+        isNumberBounded(ident.dayaListrikWatt, 0, 5000000) &&
+        ident.layananInternet in ['Ada', 'Tidak Ada'] &&
+        isStringBounded(ident.jenisKoneksi, 0, 80) &&
+        isStringBounded(ident.internetProvider, 0, 100) &&
+        isStringBounded(ident.bandwidthInternet, 0, 60) &&
+        ident.partisipasiBosp in ['Bersedia Menerima', 'Tidak'] &&
+        isStringBounded(ident.alamatLengkap, 0, 400);
+    }
+
+    function isValidPortalRekapSiswa(rekap) {
+      return rekap is map &&
+        rekap.keys().hasAll([
+          'totalSiswa', 'lakiLaki', 'perempuan', 'kurangMampuPip',
+          'kurangMampuKip', 'kurangMampuBelum', 'totalKurangMampu'
+        ]) &&
+        rekap.keys().hasOnly([
+          'totalSiswa', 'lakiLaki', 'perempuan', 'kurangMampuPip',
+          'kurangMampuKip', 'kurangMampuBelum', 'totalKurangMampu'
+        ]) &&
+        isNumberBounded(rekap.totalSiswa, 0, 50000) &&
+        isNumberBounded(rekap.lakiLaki, 0, 50000) &&
+        isNumberBounded(rekap.perempuan, 0, 50000) &&
+        isNumberBounded(rekap.kurangMampuPip, 0, 50000) &&
+        isNumberBounded(rekap.kurangMampuKip, 0, 50000) &&
+        isNumberBounded(rekap.kurangMampuBelum, 0, 50000) &&
+        isNumberBounded(rekap.totalKurangMampu, 0, 50000);
+    }
+
+    function isValidPortalSchool(data, npsn) {
+      return data.keys().hasAll([
+          'ownerId', 'npsn', 'visibility', 'identitas', 'rekapSiswa',
+          'gedung', 'peralatan', 'usulan', 'ekskul',
+          'passwordEnabled', 'studentChunkCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'npsn', 'visibility', 'identitas', 'rekapSiswa',
+          'gedung', 'peralatan', 'usulan', 'ekskul',
+          'passwordEnabled', 'studentChunkCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.npsn == npsn &&
+        isValidPortalNpsn(data.npsn) &&
+        data.visibility == 'public' &&
+        isValidPortalIdentitas(data.identitas, npsn) &&
+        isValidPortalRekapSiswa(data.rekapSiswa) &&
+        data.gedung is list && data.gedung.size() <= 120 &&
+        (data.gedung.size() == 0 || data.gedung[0] is map) &&
+        data.peralatan is list && data.peralatan.size() <= 500 &&
+        (data.peralatan.size() == 0 || data.peralatan[0] is map) &&
+        data.usulan is list && data.usulan.size() <= 500 &&
+        (data.usulan.size() == 0 || data.usulan[0] is map) &&
+        data.ekskul is list && data.ekskul.size() <= 200 &&
+        (data.ekskul.size() == 0 || data.ekskul[0] is map) &&
+        data.passwordEnabled is bool &&
+        isNumberBounded(data.studentChunkCount, 0, 100) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalPrivateOperator(data, npsn) {
+      return data.keys().hasAll([
+          'ownerId', 'npsn', 'namaOperator', 'waOperator',
+          'passwordEnabled', 'operatorPasswordHash', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'npsn', 'namaOperator', 'waOperator',
+          'passwordEnabled', 'operatorPasswordHash', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.npsn == npsn &&
+        isValidPortalNpsn(data.npsn) &&
+        isStringBounded(data.namaOperator, 0, 140) &&
+        isStringBounded(data.waOperator, 0, 40) &&
+        data.passwordEnabled is bool &&
+        isStringBounded(data.operatorPasswordHash, 0, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalStudentChunk(data, npsn) {
+      return data.keys().hasAll([
+          'ownerId', 'npsn', 'chunkIndex', 'items', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'npsn', 'chunkIndex', 'items', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.npsn == npsn &&
+        isValidPortalNpsn(data.npsn) &&
+        isNumberBounded(data.chunkIndex, 0, 100) &&
+        data.items is list && data.items.size() <= 250 &&
+        (data.items.size() == 0 || data.items[0] is map) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalMasterChunk(data) {
+      return data.keys().hasAll([
+          'visibility', 'chunkIndex', 'totalChunks', 'items',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'visibility', 'chunkIndex', 'totalChunks', 'items',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.visibility == 'public' &&
+        isNumberBounded(data.chunkIndex, 0, 50) &&
+        isNumberBounded(data.totalChunks, 1, 50) &&
+        data.items is list && data.items.size() <= 350 &&
+        (data.items.size() == 0 || data.items[0] is map) &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalChatThread(data, threadId) {
+      return data.keys().hasAll([
+          'threadId', 'ownerId', 'senderName', 'npsn', 'namaSekolah',
+          'lastMessage', 'lastSenderRole', 'status',
+          'unreadByAdmin', 'unreadByOperator', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'threadId', 'ownerId', 'senderName', 'npsn', 'namaSekolah',
+          'lastMessage', 'lastSenderRole', 'status',
+          'unreadByAdmin', 'unreadByOperator', 'createdAt', 'updatedAt'
+        ]) &&
+        data.threadId == threadId &&
+        isValidId(data.threadId) &&
+        data.ownerId == threadId &&
+        isValidId(data.ownerId) &&
+        isStringBounded(data.senderName, 1, 120) &&
+        isStringBounded(data.npsn, 0, 8) && data.npsn.matches('^$|^[0-9]{8}$') &&
+        isStringBounded(data.namaSekolah, 0, 200) &&
+        isStringBounded(data.lastMessage, 1, 500) &&
+        data.lastSenderRole in ['operator', 'admin'] &&
+        data.status in ['open', 'resolved'] &&
+        isNumberBounded(data.unreadByAdmin, 0, 1000) &&
+        isNumberBounded(data.unreadByOperator, 0, 1000) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalChatMessage(data, threadId) {
+      return data.keys().hasAll([
+          'threadId', 'ownerId', 'senderUid', 'senderName',
+          'senderRole', 'text', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'threadId', 'ownerId', 'senderUid', 'senderName',
+          'senderRole', 'text', 'createdAt'
+        ]) &&
+        data.threadId == threadId &&
+        isValidId(data.threadId) &&
+        data.ownerId == threadId &&
+        isValidId(data.ownerId) &&
+        isValidId(data.senderUid) &&
+        isStringBounded(data.senderName, 1, 120) &&
+        data.senderRole in ['operator', 'admin'] &&
+        isStringBounded(data.text, 1, 1000) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPortalOperatorAuth(data, npsn) {
+      return data.keys().hasAll([
+          'npsn', 'ownerId', 'passwordHash', 'isCustomPassword',
+          'resetByAdmin', 'updatedByRole', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'npsn', 'ownerId', 'passwordHash', 'isCustomPassword',
+          'resetByAdmin', 'updatedByRole', 'createdAt', 'updatedAt'
+        ]) &&
+        data.npsn == npsn &&
+        isValidPortalNpsn(data.npsn) &&
+        isValidId(data.ownerId) &&
+        isStringBounded(data.passwordHash, 1, 128) &&
+        data.isCustomPassword is bool &&
+        data.resetByAdmin is bool &&
+        data.updatedByRole in ['operator', 'admin'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalMaintenance(data) {
+      return data.keys().hasAll([
+          'enabled', 'title', 'message', 'estimatedUntil',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'enabled', 'title', 'message', 'estimatedUntil',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.enabled is bool &&
+        isStringBounded(data.title, 1, 120) &&
+        isStringBounded(data.message, 1, 600) &&
+        isStringBounded(data.estimatedUntil, 0, 120) &&
+        isValidId(data.updatedBy) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPortalPresence(data, npsn) {
+      return data.keys().hasAll([
+          'npsn', 'namaSekolah', 'jenjang', 'kabupatenKota',
+          'activity', 'currentSection', 'sessionId',
+          'lastActiveAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'npsn', 'namaSekolah', 'jenjang', 'kabupatenKota',
+          'activity', 'currentSection', 'sessionId',
+          'lastActiveAt', 'createdAt', 'updatedAt'
+        ]) &&
+        data.npsn == npsn &&
+        isValidPortalNpsn(data.npsn) &&
+        isStringBounded(data.namaSekolah, 0, 200) &&
+        data.jenjang in ['SMA', 'SMK', 'SLB'] &&
+        isStringBounded(data.kabupatenKota, 0, 80) &&
+        data.activity in ['online', 'inputting', 'offline'] &&
+        isStringBounded(data.currentSection, 0, 60) &&
+        isStringBounded(data.sessionId, 1, 64) &&
+        data.sessionId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.lastActiveAt is timestamp &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION: /portalSettings/{settingId} (Mode Maintenance Global)
+    // =========================================================================
+    match /portalSettings/{settingId} {
+      allow get: if settingId == 'maintenance';
+      allow list: if false;
+
+      allow create: if isAdmin() &&
+        settingId == 'maintenance' &&
+        isValidPortalMaintenance(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        settingId == 'maintenance' &&
+        isValidPortalMaintenance(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled', 'title', 'message', 'estimatedUntil', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // COLLECTION: /portalPresence/{npsn} (Pantau Operator Online / Menginput)
+    // =========================================================================
+    match /portalPresence/{npsn} {
+      // Hanya lookup 1 dokumen persis per NPSN (tanpa PII); daftar seluruh operator online khusus Admin Dinas
+      allow get: if isValidPortalNpsn(npsn);
+      allow list: if isAdmin();
+
+      allow create: if isValidPortalNpsn(npsn) &&
+        isValidPortalPresence(incoming(), npsn) &&
+        incoming().lastActiveAt == request.time &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isValidPortalNpsn(npsn) &&
+        isValidPortalPresence(incoming(), npsn) &&
+        incoming().npsn == existing().npsn &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().lastActiveAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'namaSekolah', 'jenjang', 'kabupatenKota',
+          'activity', 'currentSection', 'sessionId',
+          'lastActiveAt', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidPortalNpsn(npsn);
+    }
+
+    // =========================================================================
+    // COLLECTION: /portalMasterChunks/{chunkId} (Database Satuan Pendidikan)
+    // =========================================================================
+    match /portalMasterChunks/{chunkId} {
+      allow get: if isValidId(chunkId) && (resource == null || existing().visibility == 'public');
+      allow list: if resource.data.visibility == 'public';
+
+      allow create: if isAdmin() &&
+        isValidId(chunkId) &&
+        isValidPortalMasterChunk(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(chunkId) &&
+        isValidPortalMasterChunk(incoming()) &&
+        incoming().updatedBy == request.auth.uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'visibility', 'chunkIndex', 'totalChunks', 'items', 'updatedBy', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(chunkId);
+    }
+
+    // =========================================================================
+    // COLLECTION: /portalSchools/{npsn} (Portal Pendataan Pendidikan Sultra)
+    // =========================================================================
+    match /portalSchools/{npsn} {
+      // Strictly non-PII public summary & sarpras for Provinsi/Kabupaten Dashboard
+      allow get: if isValidPortalNpsn(npsn) && (resource == null || existing().visibility == 'public');
+      allow list: if resource.data.visibility == 'public';
+
+      allow create: if isValidPortalNpsn(npsn) &&
+        isValidPortalSchool(incoming(), npsn) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().ownerId == request.auth.uid) ||
+          (!isMaintenanceActive() && incoming().ownerId == ('op_' + npsn) && hasVerifiedOperatorPrivateRecord(npsn)) ||
+          (!isMaintenanceActive() && isVerified() && incoming().ownerId == request.auth.uid)
+        );
+
+      allow update: if isValidPortalNpsn(npsn) &&
+        isValidPortalSchool(incoming(), npsn) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().npsn == existing().npsn &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'identitas', 'rekapSiswa', 'gedung', 'peralatan',
+          'usulan', 'ekskul', 'passwordEnabled', 'studentChunkCount', 'updatedAt'
+        ]) && (
+          isAdmin() ||
+          (!isMaintenanceActive() && (
+            hasVerifiedOperatorPrivateRecord(npsn) ||
+            (isVerified() && existing().ownerId == request.auth.uid) ||
+            isPortalOperatorAccountOwner(npsn)
+          ))
+        );
+
+      allow delete: if isAdmin() && isValidPortalNpsn(npsn);
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /portalSchools/{npsn}/private/{docId} (PII Isolated)
+      // -----------------------------------------------------------------------
+      match /private/{docId} {
+        allow get: if isValidPortalNpsn(npsn) && docId == 'operator' && (
+          isAdmin() ||
+          resource == null ||
+          existing().npsn == npsn
+        );
+        allow list: if false;
+
+        allow create: if isValidPortalNpsn(npsn) &&
+          docId == 'operator' &&
+          isValidPortalPrivateOperator(incoming(), npsn) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (!isMaintenanceActive() && (
+              (
+                (
+                  incoming().ownerId == ('op_' + npsn) ||
+                  (portalSchoolExists(npsn) && incoming().ownerId == getPortalSchool(npsn).data.ownerId)
+                ) &&
+                isValidOperatorPinHash(npsn, incoming().operatorPasswordHash)
+              ) ||
+              (isVerified() && incoming().ownerId == request.auth.uid && portalSchoolExistsAfter(npsn))
+            ))
+          );
+
+        allow update: if isValidPortalNpsn(npsn) &&
+          docId == 'operator' &&
+          isValidPortalPrivateOperator(incoming(), npsn) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().npsn == existing().npsn &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'namaOperator', 'waOperator', 'passwordEnabled', 'operatorPasswordHash', 'updatedAt'
+          ]) && (
+            isAdmin() ||
+            (!isMaintenanceActive() && (
+              isValidOperatorPinHash(npsn, incoming().operatorPasswordHash) ||
+              (isVerified() && existing().ownerId == request.auth.uid) ||
+              isPortalOperatorAccountOwner(npsn)
+            ))
+          );
+
+        allow delete: if isAdmin() && isValidPortalNpsn(npsn) && docId == 'operator';
+      }
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /portalSchools/{npsn}/studentChunks/{chunkId} (PII Isolated)
+      // -----------------------------------------------------------------------
+      match /studentChunks/{chunkId} {
+        allow get: if isValidPortalNpsn(npsn) && isValidId(chunkId) && (
+          isAdmin() ||
+          resource == null ||
+          existing().npsn == npsn
+        );
+
+        allow list: if isValidPortalNpsn(npsn) && (
+          isAdmin() ||
+          (resource.data.npsn == npsn && portalSchoolExists(npsn))
+        );
+
+        allow create: if isValidPortalNpsn(npsn) &&
+          isValidId(chunkId) &&
+          isValidPortalStudentChunk(incoming(), npsn) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            (isAdmin() && portalSchoolExists(npsn)) ||
+            (!isMaintenanceActive() && (
+              (
+                portalSchoolExists(npsn) &&
+                incoming().ownerId == getPortalSchool(npsn).data.ownerId &&
+                hasVerifiedOperatorPrivateRecord(npsn)
+              ) ||
+              (isVerified() && incoming().ownerId == request.auth.uid && isPortalSchoolOwner(npsn))
+            ))
+          );
+
+        allow update: if isValidPortalNpsn(npsn) &&
+          isValidId(chunkId) &&
+          isValidPortalStudentChunk(incoming(), npsn) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().npsn == existing().npsn &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'chunkIndex', 'items', 'updatedAt'
+          ]) && (
+            isAdmin() ||
+            (!isMaintenanceActive() && (
+              (portalSchoolExists(npsn) && hasVerifiedOperatorPrivateRecord(npsn)) ||
+              (isVerified() && existing().ownerId == request.auth.uid && isPortalSchoolOwner(npsn))
+            ))
+          );
+
+        allow delete: if isValidPortalNpsn(npsn) && isValidId(chunkId) && (
+          isAdmin() ||
+          (!isMaintenanceActive() && (
+            (portalSchoolExists(npsn) && hasVerifiedOperatorPrivateRecord(npsn)) ||
+            (isVerified() && existing().ownerId == request.auth.uid && isPortalSchoolOwner(npsn))
+          ))
+        );
+      }
+    }
+
+    // =========================================================================
+    // COLLECTION: /portalChatThreads/{threadId} (Chat Admin Real-Time & Direct Operator)
+    // =========================================================================
+    match /portalChatThreads/{threadId} {
+      allow get: if isValidId(threadId) && (
+        (isVerified() && (
+          isAdmin() ||
+          (request.auth.uid == threadId && (resource == null || existing().ownerId == request.auth.uid))
+        )) ||
+        (isOperatorNpsnThreadId(threadId) && (resource == null || existing().ownerId == threadId))
+      );
+
+      allow list: if isVerified() && (
+        isAdmin() || resource.data.ownerId == request.auth.uid
+      );
+
+      allow create: if isValidId(threadId) &&
+        isValidPortalChatThread(incoming(), threadId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Pengguna Google (masyarakat / operator) memulai chat
+          (
+            isVerified() &&
+            threadId == request.auth.uid &&
+            incoming().ownerId == request.auth.uid &&
+            incoming().lastSenderRole == 'operator' &&
+            incoming().status == 'open' &&
+            incoming().unreadByAdmin >= 1 &&
+            incoming().unreadByOperator == 0
+          ) ||
+          // Action 2: Admin Dinas memulai chat langsung ke operator sekolah (op_<npsn>)
+          (
+            isAdmin() &&
+            isOperatorNpsnThreadId(threadId) &&
+            incoming().ownerId == threadId &&
+            incoming().npsn.size() == 8 &&
+            threadId == ('op_' + incoming().npsn) &&
+            incoming().lastSenderRole == 'admin' &&
+            incoming().status == 'open' &&
+            incoming().unreadByAdmin == 0 &&
+            incoming().unreadByOperator >= 1
+          ) ||
+          // Action 3: Operator sekolah login NPSN memulai chat langsung ke Admin (op_<npsn>)
+          (
+            isOperatorNpsnThreadId(threadId) &&
+            incoming().ownerId == threadId &&
+            incoming().npsn.size() == 8 &&
+            threadId == ('op_' + incoming().npsn) &&
+            incoming().lastSenderRole == 'operator' &&
+            incoming().status == 'open' &&
+            incoming().unreadByAdmin >= 1 &&
+            incoming().unreadByOperator == 0
+          )
+        );
+
+      allow update: if isValidId(threadId) &&
+        isValidPortalChatThread(incoming(), threadId) &&
+        incoming().threadId == existing().threadId &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Admin membalas pesan, menandai terbaca, atau mengubah status utas
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'lastMessage', 'lastSenderRole', 'status',
+              'unreadByAdmin', 'unreadByOperator', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Pengguna Google mengirim pesan baru (otomatis membuka kembali utas jika selesai)
+          (
+            isVerified() &&
+            request.auth.uid == threadId &&
+            existing().ownerId == request.auth.uid &&
+            incoming().lastSenderRole == 'operator' &&
+            incoming().status == 'open' &&
+            incoming().unreadByOperator == 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'senderName', 'npsn', 'namaSekolah', 'lastMessage',
+              'lastSenderRole', 'status', 'unreadByAdmin', 'unreadByOperator', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Pengguna Google menandai pesan dari Admin telah terbaca
+          (
+            isVerified() &&
+            request.auth.uid == threadId &&
+            existing().ownerId == request.auth.uid &&
+            incoming().unreadByOperator == 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'unreadByOperator', 'updatedAt'
+            ])
+          ) ||
+          // Action 4: Operator sekolah (op_<npsn>) membalas pesan Admin secara dua arah
+          (
+            isOperatorNpsnThreadId(threadId) &&
+            existing().ownerId == threadId &&
+            incoming().npsn == existing().npsn &&
+            incoming().lastSenderRole == 'operator' &&
+            incoming().status == 'open' &&
+            incoming().unreadByOperator == 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'senderName', 'namaSekolah', 'lastMessage',
+              'lastSenderRole', 'status', 'unreadByAdmin', 'unreadByOperator', 'updatedAt'
+            ])
+          ) ||
+          // Action 5: Operator sekolah (op_<npsn>) menandai pesan dari Admin telah terbaca
+          (
+            isOperatorNpsnThreadId(threadId) &&
+            existing().ownerId == threadId &&
+            incoming().unreadByOperator == 0 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'unreadByOperator', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(threadId);
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /portalChatThreads/{threadId}/messages/{messageId}
+      // -----------------------------------------------------------------------
+      match /messages/{messageId} {
+        allow get: if isValidId(threadId) && isValidId(messageId) && (
+          isAdmin() ||
+          (isVerified() && request.auth.uid == threadId && (resource == null || existing().ownerId == request.auth.uid)) ||
+          (isOperatorNpsnThreadId(threadId) && (resource == null || existing().ownerId == threadId))
+        );
+
+        allow list: if isValidId(threadId) && (
+          isAdmin() ||
+          (isVerified() && request.auth.uid == threadId) ||
+          isOperatorNpsnThreadId(threadId)
+        );
+
+        allow create: if isValidId(threadId) &&
+          isValidId(messageId) &&
+          isValidPortalChatMessage(incoming(), threadId) &&
+          incoming().createdAt == request.time &&
+          chatThreadExistsAfter(threadId) && (
+            (isAdmin() && incoming().senderUid == request.auth.uid && incoming().senderRole == 'admin') ||
+            (isVerified() && request.auth.uid == threadId && incoming().senderUid == request.auth.uid && incoming().senderRole == 'operator') ||
+            (isOperatorNpsnThreadId(threadId) && incoming().senderUid == threadId && incoming().senderRole == 'operator')
+          );
+
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(threadId) && isValidId(messageId);
+      }
+    }
+
+    // =========================================================================
+    // COLLECTION: /portalOperatorAuth/{npsn} (Kredensial Login Operator NPSN)
+    // =========================================================================
+    match /portalOperatorAuth/{npsn} {
+      // Hanya lookup 1 dokumen persis per NPSN (hanya hash, tanpa sandi polos / PII)
+      allow get: if isValidPortalNpsn(npsn);
+      allow list: if isAdmin();
+
+      allow create: if isValidPortalNpsn(npsn) &&
+        isValidPortalOperatorAuth(incoming(), npsn) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          (isAdmin() && incoming().ownerId == request.auth.uid && incoming().updatedByRole == 'admin') ||
+          (incoming().ownerId == ('op_' + npsn) && incoming().updatedByRole == 'operator' && incoming().resetByAdmin == false) ||
+          (isVerified() && incoming().ownerId == request.auth.uid && incoming().updatedByRole == 'operator' && incoming().resetByAdmin == false)
+        );
+
+      allow update: if isValidPortalNpsn(npsn) &&
+        isValidPortalOperatorAuth(incoming(), npsn) &&
+        incoming().npsn == existing().npsn &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          // Action 1: Admin menyetel ulang sandi operator
+          (
+            isAdmin() &&
+            incoming().updatedByRole == 'admin' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerId', 'passwordHash', 'isCustomPassword', 'resetByAdmin', 'updatedByRole', 'updatedAt'
+            ])
+          ) ||
+          // Action 2: Operator mengganti PIN / password sendiri (tanpa perlu akun Google)
+          (
+            incoming().ownerId == ('op_' + npsn) &&
+            incoming().updatedByRole == 'operator' &&
+            incoming().resetByAdmin == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'ownerId', 'passwordHash', 'isCustomPassword', 'resetByAdmin', 'updatedByRole', 'updatedAt'
+            ])
+          ) ||
+          // Action 3: Operator pemilik Google mengganti sandi sendiri
+          (
+            isVerified() &&
+            existing().ownerId == request.auth.uid &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().updatedByRole == 'operator' &&
+            incoming().resetByAdmin == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'passwordHash', 'isCustomPassword', 'resetByAdmin', 'updatedByRole', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidPortalNpsn(npsn);
+    }
+
+    // =========================================================================
+    // COLLECTION: /admins/{uid}
+    // =========================================================================
+    match /admins/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+
+    // =========================================================================
+    // COLLECTION: /users/{uid} (PII Isolated)
+    // =========================================================================
+    match /users/{uid} {
+      allow get: if isVerified() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified() &&
+        isValidId(uid) &&
+        request.auth.uid == uid &&
+        isValidUserProfile(incoming(), uid) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().role == 'operator' || isAdmin());
+
+      allow update: if isVerified() &&
+        isValidId(uid) &&
+        isValidUserProfile(incoming(), uid) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            request.auth.uid == uid &&
+            incoming().role == existing().role &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'activeSchoolId', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(uid);
+    }
+
+    // =========================================================================
+    // COLLECTION: /npsnIndex/{npsn} (Global NPSN Uniqueness Guard, No PII)
+    // =========================================================================
+    match /npsnIndex/{npsn} {
+      allow get: if isVerified() && isValidNpsnId(npsn);
+      allow list: if isAdmin();
+
+      allow create: if isVerified() &&
+        isValidNpsnId(npsn) &&
+        isValidNpsnRegistry(incoming(), npsn) &&
+        (incoming().ownerId == request.auth.uid || isAdmin()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidNpsnId(npsn) &&
+        isValidNpsnRegistry(incoming(), npsn) &&
+        incoming().npsn == existing().npsn &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().ownerId == existing().ownerId &&
+            incoming().schoolId == existing().schoolId &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'namaSekolah', 'kabupatenKota', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified() && isValidNpsnId(npsn) && (
+        isAdmin() ||
+        existing().ownerId == request.auth.uid
+      );
+    }
+
+    // =========================================================================
+    // COLLECTION: /schools/{schoolId} (Tab 1: Identitas Sekolah)
+    // =========================================================================
+    match /schools/{schoolId} {
+      allow get: if isVerified() && isValidId(schoolId) && (
+        existing().ownerId == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isVerified() && (
+        resource.data.ownerId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerified() &&
+        isValidId(schoolId) &&
+        isValidSchool(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (
+          (incoming().statusPendataan in ['draft', 'submitted'] && incoming().catatanVerifikasi == '') ||
+          isAdmin()
+        );
+
+      allow update: if isVerified() &&
+        isValidId(schoolId) &&
+        isValidSchool(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'npsn', 'namaSekolah', 'jenjang', 'statusSekolah',
+              'kabupatenKota', 'kecamatan', 'alamat', 'kodePos',
+              'namaKepalaSekolah', 'nipKepalaSekolah', 'teleponSekolah', 'emailSekolah',
+              'namaOperator', 'teleponOperator', 'akreditasi', 'kurikulum',
+              'sumberListrik', 'dayaListrikVa', 'aksesInternet', 'kecepatanInternetMbps',
+              'penyediaInternet', 'sumberAir', 'luasTanahM2', 'statusTanah',
+              'statusPendataan', 'catatanVerifikasi', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().statusPendataan in ['draft', 'submitted'] &&
+            incoming().catatanVerifikasi == existing().catatanVerifikasi &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'npsn', 'namaSekolah', 'jenjang', 'statusSekolah',
+              'kabupatenKota', 'kecamatan', 'alamat', 'kodePos',
+              'namaKepalaSekolah', 'nipKepalaSekolah', 'teleponSekolah', 'emailSekolah',
+              'namaOperator', 'teleponOperator', 'akreditasi', 'kurikulum',
+              'sumberListrik', 'dayaListrikVa', 'aksesInternet', 'kecepatanInternetMbps',
+              'penyediaInternet', 'sumberAir', 'luasTanahM2', 'statusTanah',
+              'statusPendataan', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isVerified() && isValidId(schoolId) && (
+        isAdmin() ||
+        existing().ownerId == request.auth.uid
+      );
+
+      match /students/{studentId} {
+        allow get: if isVerified() && isValidId(schoolId) && isValidId(studentId) && (
+          (existing().ownerId == request.auth.uid && isSchoolOwner(schoolId)) || isAdmin()
+        );
+
+        allow list: if isVerified() && isValidId(schoolId) && (
+          (resource.data.ownerId == request.auth.uid && isSchoolOwner(schoolId)) || isAdmin()
+        );
+
+        allow create: if isVerified() &&
+          isValidId(schoolId) &&
+          isValidId(studentId) &&
+          isValidStudent(incoming(), schoolId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            (incoming().ownerId == request.auth.uid && isSchoolEditableByOwner(schoolId)) ||
+            (isAdmin() && schoolExists(schoolId) && incoming().ownerId == getSchool(schoolId).data.ownerId)
+          );
+
+        allow update: if isVerified() &&
+          isValidId(schoolId) &&
+          isValidId(studentId) &&
+          isValidStudent(incoming(), schoolId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().schoolId == existing().schoolId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            (
+              isAdmin() &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'nisn', 'nama', 'jenisKelamin', 'tanggalLahir', 'kelas',
+                'statusEkonomi', 'statusBantuan', 'updatedAt'
+              ])
+            ) ||
+            (
+              existing().ownerId == request.auth.uid &&
+              isSchoolEditableByOwner(schoolId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'nisn', 'nama', 'jenisKelamin', 'tanggalLahir', 'kelas',
+                'statusEkonomi', 'statusBantuan', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(schoolId) && isValidId(studentId) && (
+          isAdmin() ||
+          (existing().ownerId == request.auth.uid && isSchoolEditableByOwner(schoolId))
+        );
+      }
+
+      match /buildings/{buildingId} {
+        allow get: if isVerified() && isValidId(schoolId) && isValidId(buildingId) && (
+          (existing().ownerId == request.auth.uid && isSchoolOwner(schoolId)) || isAdmin()
+        );
+
+        allow list: if isVerified() && isValidId(schoolId) && (
+          (resource.data.ownerId == request.auth.uid && isSchoolOwner(schoolId)) || isAdmin()
+        );
+
+        allow create: if isVerified() &&
+          isValidId(schoolId) &&
+          isValidId(buildingId) &&
+          isValidBuilding(incoming(), schoolId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            (incoming().ownerId == request.auth.uid && isSchoolEditableByOwner(schoolId)) ||
+            (isAdmin() && schoolExists(schoolId) && incoming().ownerId == getSchool(schoolId).data.ownerId)
+          );
+
+        allow update: if isVerified() &&
+          isValidId(schoolId) &&
+          isValidId(buildingId) &&
+          isValidBuilding(incoming(), schoolId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().schoolId == existing().schoolId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            (
+              isAdmin() &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'kodeGedung', 'namaGedung', 'jenisRuang', 'jumlahUnit',
+                'luasM2', 'tahunBangun', 'kondisi', 'keterangan', 'updatedAt'
+              ])
+            ) ||
+            (
+              existing().ownerId == request.auth.uid &&
+              isSchoolEditableByOwner(schoolId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'kodeGedung', 'namaGedung', 'jenisRuang', 'jumlahUnit',
+                'luasM2', 'tahunBangun', 'kondisi', 'keterangan', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(schoolId) && isValidId(buildingId) && (
+          isAdmin() ||
+          (existing().ownerId == request.auth.uid && isSchoolEditableByOwner(schoolId))
+        );
+      }
+
+      match /equipment/{equipmentId} {
+        allow get: if isVerified() && isValidId(schoolId) && isValidId(equipmentId) && (
+          (existing().ownerId == request.auth.uid && isSchoolOwner(schoolId)) || isAdmin()
+        );
+
+        allow list: if isVerified() && isValidId(schoolId) && (
+          (resource.data.ownerId == request.auth.uid && isSchoolOwner(schoolId)) || isAdmin()
+        );
+
+        allow create: if isVerified() &&
+          isValidId(schoolId) &&
+          isValidId(equipmentId) &&
+          isValidEquipment(incoming(), schoolId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            (incoming().ownerId == request.auth.uid && isSchoolEditableByOwner(schoolId)) ||
+            (isAdmin() && schoolExists(schoolId) && incoming().ownerId == getSchool(schoolId).data.ownerId)
+          );
+
+        allow update: if isVerified() &&
+          isValidId(schoolId) &&
+          isValidId(equipmentId) &&
+          isValidEquipment(incoming(), schoolId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().schoolId == existing().schoolId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            (
+              isAdmin() &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'buildingId', 'namaGedung', 'namaAlat', 'kategoriAlat',
+                'jumlahBaik', 'jumlahRusakRingan', 'jumlahRusakBerat',
+                'kondisiDominan', 'tahunPerolehan', 'sumberDana', 'keterangan', 'updatedAt'
+              ])
+            ) ||
+            (
+              existing().ownerId == request.auth.uid &&
+              isSchoolEditableByOwner(schoolId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'buildingId', 'namaGedung', 'namaAlat', 'kategoriAlat',
+                'jumlahBaik', 'jumlahRusakRingan', 'jumlahRusakBerat',
+                'kondisiDominan', 'tahunPerolehan', 'sumberDana', 'keterangan', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(schoolId) && isValidId(equipmentId) && (
+          isAdmin() ||
+          (existing().ownerId == request.auth.uid && isSchoolEditableByOwner(schoolId))
+        );
+      }
+
+      match /proposals/{proposalId} {
+        allow get: if isVerified() && isValidId(schoolId) && isValidId(proposalId) && (
+          (existing().ownerId == request.auth.uid && isSchoolOwner(schoolId)) || isAdmin()
+        );
+
+        allow list: if isVerified() && isValidId(schoolId) && (
+          (resource.data.ownerId == request.auth.uid && isSchoolOwner(schoolId)) || isAdmin()
+        );
+
+        allow create: if isVerified() &&
+          isValidId(schoolId) &&
+          isValidId(proposalId) &&
+          isValidProposal(incoming(), schoolId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            (
+              incoming().ownerId == request.auth.uid &&
+              isSchoolEditableByOwner(schoolId) &&
+              incoming().statusUsulan == 'Diusulkan' &&
+              incoming().catatanDinas == ''
+            ) ||
+            (isAdmin() && schoolExists(schoolId) && incoming().ownerId == getSchool(schoolId).data.ownerId)
+          );
+
+        allow update: if isVerified() &&
+          isValidId(schoolId) &&
+          isValidId(proposalId) &&
+          isValidProposal(incoming(), schoolId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().schoolId == existing().schoolId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            (
+              isAdmin() &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'jenisUsulan', 'namaUsulan', 'jenisPengadaan', 'jumlah',
+                'satuan', 'prioritas', 'estimasiAnggaran', 'alasanKebutuhan',
+                'statusUsulan', 'catatanDinas', 'updatedAt'
+              ])
+            ) ||
+            (
+              existing().ownerId == request.auth.uid &&
+              isSchoolEditableByOwner(schoolId) &&
+              incoming().statusUsulan == existing().statusUsulan &&
+              incoming().catatanDinas == existing().catatanDinas &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'jenisUsulan', 'namaUsulan', 'jenisPengadaan', 'jumlah',
+                'satuan', 'prioritas', 'estimasiAnggaran', 'alasanKebutuhan',
+                'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(schoolId) && isValidId(proposalId) && (
+          isAdmin() ||
+          (existing().ownerId == request.auth.uid && isSchoolEditableByOwner(schoolId))
+        );
+      }
+
+      match /extracurriculars/{ekskulId} {
+        allow get: if isVerified() && isValidId(schoolId) && isValidId(ekskulId) && (
+          (existing().ownerId == request.auth.uid && isSchoolOwner(schoolId)) || isAdmin()
+        );
+
+        allow list: if isVerified() && isValidId(schoolId) && (
+          (resource.data.ownerId == request.auth.uid && isSchoolOwner(schoolId)) || isAdmin()
+        );
+
+        allow create: if isVerified() &&
+          isValidId(schoolId) &&
+          isValidId(ekskulId) &&
+          isValidExtracurricular(incoming(), schoolId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time && (
+            (incoming().ownerId == request.auth.uid && isSchoolEditableByOwner(schoolId)) ||
+            (isAdmin() && schoolExists(schoolId) && incoming().ownerId == getSchool(schoolId).data.ownerId)
+          );
+
+        allow update: if isVerified() &&
+          isValidId(schoolId) &&
+          isValidId(ekskulId) &&
+          isValidExtracurricular(incoming(), schoolId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().schoolId == existing().schoolId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            (
+              isAdmin() &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'namaEkskul', 'kategori', 'pembina', 'jumlahPesertaL',
+                'jumlahPesertaP', 'jadwalLatihan', 'statusAktif',
+                'prestasiTerakhir', 'sarprasTersedia', 'jumlahAda', 'kondisiSarpras',
+                'kebutuhanBelumTerpenuhi', 'jumlahButuh', 'tindakLanjut', 'updatedAt'
+              ])
+            ) ||
+            (
+              existing().ownerId == request.auth.uid &&
+              isSchoolEditableByOwner(schoolId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'namaEkskul', 'kategori', 'pembina', 'jumlahPesertaL',
+                'jumlahPesertaP', 'jadwalLatihan', 'statusAktif',
+                'prestasiTerakhir', 'sarprasTersedia', 'jumlahAda', 'kondisiSarpras',
+                'kebutuhanBelumTerpenuhi', 'jumlahButuh', 'tindakLanjut', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isVerified() && isValidId(schoolId) && isValidId(ekskulId) && (
+          isAdmin() ||
+          (existing().ownerId == request.auth.uid && isSchoolEditableByOwner(schoolId))
+        );
+      }
+    }
+  }
+}

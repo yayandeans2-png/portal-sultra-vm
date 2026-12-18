@@ -1,0 +1,1024 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import {
+  BarChart3,
+  ClipboardEdit,
+  GraduationCap,
+  Lock,
+  LogIn,
+  LogOut,
+  ShieldCheck,
+  Wrench,
+} from 'lucide-react';
+import {
+  auth,
+  BOOTSTRAPPED_ADMIN_EMAIL,
+  getSheetsAccessToken,
+  isVerifiedAdminGoogleUser,
+  signInAdminWithGoogleSheets,
+  signInWithGoogleWorkspace,
+  signOutApp,
+} from './firebase';
+import { Jenjang, JENJANG_LIST, NormalizedMasterSchool, PortalSchoolRecord } from './types/portal';
+import {
+  AnnouncementConfig,
+  clearOperatorSession,
+  DEFAULT_ANNOUNCEMENT_CONFIG,
+  DEFAULT_MAINTENANCE_CONFIG,
+  deletePortalSchool,
+  fetchActiveOperatorPresence,
+  fetchAdminOnlineStatus,
+  getActiveMasterSchools,
+  getSavedOperatorSession,
+  isCustomMasterPatokanActive,
+  listPortalSchools,
+  loadMasterSchoolsFromCloud,
+  MaintenanceConfig,
+  OperatorPresenceActivity,
+  OperatorPresenceRecord,
+  OperatorSession,
+  reportAdminPresence,
+  reportOperatorPresence,
+  saveOperatorSession,
+  subscribeAnnouncementConfig,
+  subscribeMaintenanceConfig,
+} from './services/portalDataService';
+import { ChatAdminWidget, ChatTargetOperator } from './components/portal/ChatAdminWidget';
+import { DashboardRekapPage } from './components/portal/DashboardRekapPage';
+import { FormOperatorPage } from './components/portal/FormOperatorPage';
+import { LoginOperatorPage } from './components/portal/LoginOperatorPage';
+import { MaintenanceView } from './components/portal/MaintenanceView';
+import { OnlineOperatorsModal } from './components/portal/OnlineOperatorsModal';
+import { PortalLoadingOverlay } from './components/portal/PortalLoadingOverlay';
+
+type PortalPageMode = 'login' | 'dashboard' | 'form';
+
+interface RouteState {
+  page: PortalPageMode;
+  jenjang?: Jenjang;
+  npsn?: string;
+}
+
+function parseUrlRoute(hasOperatorSession: boolean, hasAdmin: boolean): RouteState {
+  if (typeof window === 'undefined') {
+    return { page: 'login' };
+  }
+  const params = new URLSearchParams(window.location.search);
+  const rawPage = (params.get('page') || '').toLowerCase();
+
+  const rawJenjang = (params.get('jenjang') || '').toUpperCase() as Jenjang;
+  const jenjang = JENJANG_LIST.includes(rawJenjang) ? rawJenjang : undefined;
+
+  const rawNpsn = (params.get('npsn') || '').replace(/\D/g, '').slice(0, 8);
+  const npsn = rawNpsn.length > 0 ? rawNpsn : undefined;
+
+  if (rawPage === 'dashboard') {
+    return { page: 'dashboard' };
+  }
+  if (rawPage === 'form') {
+    if (hasAdmin || hasOperatorSession) {
+      return { page: 'form', jenjang, npsn };
+    }
+    return { page: 'login' };
+  }
+  if (rawPage === 'login') {
+    return { page: 'login' };
+  }
+
+  // Default awal: jika sudah login Admin -> Dashboard; jika sudah login Operator -> Form; selain itu -> Halaman Login!
+  if (hasAdmin) return { page: 'dashboard' };
+  if (hasOperatorSession) return { page: 'form' };
+  return { page: 'login' };
+}
+
+function syncUrlQuery(route: RouteState, replace = false): void {
+  if (typeof window === 'undefined') return;
+  const params = new URLSearchParams();
+  params.set('page', route.page);
+  if (route.page === 'form') {
+    if (route.jenjang) params.set('jenjang', route.jenjang);
+    if (route.npsn) params.set('npsn', route.npsn);
+  }
+  const nextUrl = `${window.location.pathname}?${params.toString()}`;
+  try {
+    if (replace) {
+      window.history.replaceState(null, '', nextUrl);
+    } else {
+      window.history.pushState(null, '', nextUrl);
+    }
+  } catch {
+    // Abaikan jika pembatasan history di lingkungan iframe tertentu
+  }
+}
+
+export function App() {
+  const [operatorSession, setOperatorSession] = useState<OperatorSession | null>(() =>
+    getSavedOperatorSession()
+  );
+  const [isDefaultOperatorPassword, setIsDefaultOperatorPassword] = useState(false);
+
+  const [authUser, setAuthUser] = useState<User | null>(() => auth.currentUser);
+  const [isAdmin, setIsAdmin] = useState<boolean>(() => isVerifiedAdminGoogleUser(auth.currentUser));
+
+  const [route, setRoute] = useState<RouteState>(() =>
+    parseUrlRoute(Boolean(getSavedOperatorSession()), isVerifiedAdminGoogleUser(auth.currentUser))
+  );
+  const [formLaunchKey, setFormLaunchKey] = useState(0);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [operatorOnlineModalOpen, setOperatorOnlineModalOpen] = useState(false);
+  const [chatTargetOperator, setChatTargetOperator] = useState<ChatTargetOperator | null>(null);
+  const [adminChatStats, setAdminChatStats] = useState<{ unreadCount: number; openCount: number }>({
+    unreadCount: 0,
+    openCount: 0,
+  });
+  const [openCreateSchoolNonce, setOpenCreateSchoolNonce] = useState(0);
+  const [openBroadcastNonce, setOpenBroadcastNonce] = useState(0);
+  const [schools, setSchools] = useState<PortalSchoolRecord[]>([]);
+  const [masterSchools, setMasterSchools] = useState<NormalizedMasterSchool[]>(() =>
+    getActiveMasterSchools()
+  );
+  const [isCustomMaster, setIsCustomMaster] = useState<boolean>(() =>
+    isCustomMasterPatokanActive()
+  );
+  const [maintenance, setMaintenance] = useState<MaintenanceConfig>(() => ({
+    ...DEFAULT_MAINTENANCE_CONFIG,
+  }));
+  const [announcement, setAnnouncement] = useState<AnnouncementConfig>(() => ({
+    ...DEFAULT_ANNOUNCEMENT_CONFIG,
+  }));
+  const activeFormSectionRef = useRef<string>('Identitas Sekolah');
+  const [activeFormSection, setActiveFormSection] = useState<string>('Identitas Sekolah');
+  const [onlineOperators, setOnlineOperators] = useState<OperatorPresenceRecord[]>([]);
+  const [loadingOnlineOperators, setLoadingOnlineOperators] = useState(false);
+  const [onlineLastCheckedMs, setOnlineLastCheckedMs] = useState<number | null>(null);
+  const [onlineErrorMsg, setOnlineErrorMsg] = useState<string | null>(null);
+  const [adminOnline, setAdminOnline] = useState(false);
+  const savedSchoolNpsns = useMemo(() => new Set(schools.map((s) => s.npsn)), [schools]);
+
+  // Hemat kuota pembacaan database cloud: muat daftar semua sekolah hanya saat berada di Dashboard
+  const schoolsLoadedRef = useRef(false);
+  const schoolsDirtyRef = useRef(false);
+  const masterLoadedRef = useRef(false);
+  const lastSchoolsLoadedAtRef = useRef(0);
+
+  const reloadMasterSchools = useCallback(async () => {
+    const res = await loadMasterSchoolsFromCloud();
+    masterLoadedRef.current = true;
+    setMasterSchools(res.schools);
+    setIsCustomMaster(res.isCustom);
+  }, []);
+
+  const [loadingState, setLoadingState] = useState<{
+    visible: boolean;
+    message: string;
+  }>(() => ({
+    visible: route.page === 'dashboard',
+    message: 'Memuat data portal pendidikan provinsi...',
+  }));
+
+  const setGlobalLoading = useCallback((visible: boolean, message = 'Memproses data...') => {
+    setLoadingState({ visible, message });
+  }, []);
+
+  const loadSchools = useCallback(async (showOverlay = false) => {
+    if (showOverlay) {
+      setLoadingState({
+        visible: true,
+        message: 'Menyegarkan data dari database provinsi...',
+      });
+    }
+    const needMaster = !masterLoadedRef.current || showOverlay;
+    try {
+      let schoolList: PortalSchoolRecord[];
+      let masterRes: Awaited<ReturnType<typeof loadMasterSchoolsFromCloud>> | null = null;
+      const runFetch = async () => {
+        if (needMaster) {
+          const [s, m] = await Promise.all([listPortalSchools(), loadMasterSchoolsFromCloud()]);
+          schoolList = s;
+          masterRes = m;
+        } else {
+          schoolList = await listPortalSchools();
+        }
+      };
+      try {
+        await runFetch();
+      } catch {
+        // Coba ulang otomatis 1x bila jaringan/server sedang padat
+        await new Promise((r) => window.setTimeout(r, 700));
+        await runFetch();
+      }
+      schoolsLoadedRef.current = true;
+      schoolsDirtyRef.current = false;
+      lastSchoolsLoadedAtRef.current = Date.now();
+      setSchools(schoolList!);
+      if (masterRes) {
+        masterLoadedRef.current = true;
+        setMasterSchools((masterRes as Awaited<ReturnType<typeof loadMasterSchoolsFromCloud>>).schools);
+        setIsCustomMaster((masterRes as Awaited<ReturnType<typeof loadMasterSchoolsFromCloud>>).isCustom);
+      }
+    } catch (err) {
+      console.error('Gagal memuat data cloud:', err);
+    } finally {
+      setLoadingState((prev) => (prev.visible ? { ...prev, visible: false } : prev));
+    }
+  }, []);
+
+  // Dengarkan status autentikasi Google (Firebase Auth)
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setAuthUser(u);
+      if (isVerifiedAdminGoogleUser(u)) {
+        setIsAdmin(true);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Pantau status Mode Maintenance & Running Text Pengumuman secara real-time
+  useEffect(() => {
+    const unsubMaint = subscribeMaintenanceConfig((cfg) => {
+      setMaintenance(cfg);
+    });
+    const unsubAnn = subscribeAnnouncementConfig((cfg) => {
+      setAnnouncement(cfg);
+    });
+    return () => {
+      unsubMaint();
+      unsubAnn();
+    };
+  }, []);
+
+  const handleActiveFormSectionChange = useCallback((sectionLabel: string) => {
+    const nextLabel = sectionLabel || 'Identitas Sekolah';
+    activeFormSectionRef.current = nextLabel;
+    setActiveFormSection(nextLabel);
+  }, []);
+
+  // Kirim sinyal kehadiran real-time (tiap 30 detik saat tab aktif & langsung saat berpindah tab formulir)
+  useEffect(() => {
+    if (isAdmin || !operatorSession) return;
+
+    const activity: OperatorPresenceActivity =
+      route.page === 'form' && !maintenance.enabled ? 'inputting' : 'online';
+
+    const resolveSection = () =>
+      route.page === 'form'
+        ? maintenance.enabled
+          ? 'Halaman Maintenance'
+          : activeFormSection || activeFormSectionRef.current || 'Identitas Sekolah'
+        : route.page === 'dashboard'
+          ? 'Dashboard Rekap'
+          : 'Halaman Portal';
+
+    const sendHeartbeat = (overrideActivity?: OperatorPresenceActivity) => {
+      void reportOperatorPresence({
+        npsn: operatorSession.npsn,
+        namaSekolah: operatorSession.namaSekolah || `Sekolah ${operatorSession.npsn}`,
+        jenjang: operatorSession.jenjang,
+        kabupatenKota: operatorSession.kabupatenKota || '',
+        activity: overrideActivity ?? activity,
+        currentSection: overrideActivity === 'offline' ? '' : resolveSection(),
+      });
+    };
+
+    // Kirim segera saat login, berpindah halaman, atau berpindah tab formulir
+    sendHeartbeat();
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat();
+      }
+    }, 30_000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        sendHeartbeat();
+      }
+    };
+
+    const handlePageHide = () => {
+      sendHeartbeat('offline');
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [isAdmin, operatorSession, route.page, maintenance.enabled, activeFormSection]);
+
+  const isVerifiedAdminGoogle = isVerifiedAdminGoogleUser(authUser);
+
+  // Fungsi muat daftar operator online (dipakai otomatis oleh polling real-time maupun klik manual)
+  const fetchOnlineOperators = useCallback(
+    async (silent = false) => {
+      const canAsAdmin = isAdmin && isVerifiedAdminGoogleUser(auth.currentUser);
+      const canAsOperator = !isAdmin && Boolean(operatorSession);
+      if (!canAsAdmin && !canAsOperator) return;
+      if (!silent) {
+        setLoadingOnlineOperators(true);
+      }
+      try {
+        const items = await fetchActiveOperatorPresence();
+        setOnlineOperators(items);
+        setOnlineLastCheckedMs(Date.now());
+        setOnlineErrorMsg(null);
+      } catch (err) {
+        if (!silent) {
+          setOnlineErrorMsg(
+            err instanceof Error ? err.message : 'Gagal memuat daftar operator online.'
+          );
+        }
+      } finally {
+        if (!silent) {
+          setLoadingOnlineOperators(false);
+        }
+      }
+    },
+    [isAdmin, operatorSession]
+  );
+
+  const handleRefreshOnlineOperators = useCallback(async () => {
+    await fetchOnlineOperators(false);
+  }, [fetchOnlineOperators]);
+
+  // Pantau operator online secara real-time otomatis (Admin tiap 8 detik, Operator tiap 20 detik agar hemat egress)
+  useEffect(() => {
+    const canAsAdmin = isAdmin && isVerifiedAdminGoogle;
+    const canAsOperator = !isAdmin && Boolean(operatorSession);
+    if (!canAsAdmin && !canAsOperator) {
+      setOnlineOperators([]);
+      setOnlineLastCheckedMs(null);
+      setOnlineErrorMsg(null);
+      return;
+    }
+
+    let cancelled = false;
+
+    const runSync = async (silent: boolean) => {
+      if (cancelled) return;
+      await fetchOnlineOperators(silent);
+    };
+
+    // Untuk operator, beri jeda singkat agar heartbeat kehadiran dirinya sudah tercatat lebih dulu
+    const initialTimer = canAsOperator
+      ? window.setTimeout(() => {
+          void runSync(false);
+        }, 700)
+      : null;
+
+    if (canAsAdmin) {
+      void runSync(false);
+    }
+
+    const pollIntervalMs = canAsAdmin ? 8_000 : 20_000;
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void runSync(true);
+      }
+    }, pollIntervalMs);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void runSync(true);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      if (initialTimer !== null) window.clearTimeout(initialTimer);
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isAdmin, isVerifiedAdminGoogle, operatorSession, fetchOnlineOperators]);
+
+  // Kirim status kehadiran Admin Dinas secara real-time agar operator mengetahui saat Admin sedang online
+  useEffect(() => {
+    if (!isAdmin || !isVerifiedAdminGoogle) return;
+
+    void reportAdminPresence(true);
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void reportAdminPresence(true);
+      }
+    }, 30_000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void reportAdminPresence(true);
+      }
+    };
+
+    const handlePageHide = () => {
+      void reportAdminPresence(false);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+    };
+  }, [isAdmin, isVerifiedAdminGoogle]);
+
+  // Pantau status Admin Dinas Online dari akun Operator (tiap 15 detik saat tab aktif)
+  useEffect(() => {
+    if (isAdmin || (!operatorSession && !chatOpen)) {
+      setAdminOnline(false);
+      return;
+    }
+
+    let cancelled = false;
+
+    const checkAdmin = async () => {
+      const res = await fetchAdminOnlineStatus();
+      if (!cancelled) {
+        setAdminOnline(res.adminOnline);
+      }
+    };
+
+    void checkAdmin();
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void checkAdmin();
+      }
+    }, 15_000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void checkAdmin();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [isAdmin, operatorSession, chatOpen]);
+
+  const handleChatOnlineOperator = useCallback((op: OperatorPresenceRecord) => {
+    setChatTargetOperator({
+      npsn: op.npsn,
+      namaSekolah: op.namaSekolah || `Sekolah ${op.npsn}`,
+      jenjang: op.jenjang,
+      kabupatenKota: op.kabupatenKota,
+      activity: op.activity === 'inputting' ? 'inputting' : 'online',
+      currentSection: op.currentSection,
+    });
+    setChatOpen(true);
+  }, []);
+
+  const handleSignInGoogle = useCallback(async (): Promise<User | null> => {
+    const res = await signInWithGoogleWorkspace();
+    setAuthUser(res.user);
+    if (isVerifiedAdminGoogleUser(res.user)) {
+      setIsAdmin(true);
+    }
+    return res.user;
+  }, []);
+
+  const handleSignInAdminGoogle = useCallback(async (): Promise<User | null> => {
+    if (isVerifiedAdminGoogleUser(auth.currentUser)) {
+      setAuthUser(auth.currentUser);
+      setIsAdmin(true);
+      return auth.currentUser;
+    }
+    const res = await signInAdminWithGoogleSheets();
+    setAuthUser(res.user);
+    if (isVerifiedAdminGoogleUser(res.user)) {
+      setIsAdmin(true);
+    }
+    return res.user;
+  }, []);
+
+  const handleSignOutGoogle = useCallback(async () => {
+    if (isAdmin) {
+      void reportAdminPresence(false);
+    }
+    await signOutApp();
+    setAuthUser(null);
+    setIsAdmin(false);
+  }, [isAdmin]);
+
+  const handleLogoutAdmin = useCallback(async () => {
+    void reportAdminPresence(false);
+    try {
+      await signOutApp();
+    } catch {
+      // Abaikan jika sesi Firebase sudah kosong
+    }
+    setAuthUser(null);
+    setIsAdmin(false);
+    setChatOpen(false);
+    setChatTargetOperator(null);
+    if (route.page === 'form' && !operatorSession) {
+      const next: RouteState = { page: 'login' };
+      setRoute(next);
+      syncUrlQuery(next, false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [route.page, operatorSession]);
+
+  // Muat awal & pastikan query ?page=... selalu tersinkronisasi
+  useEffect(() => {
+    syncUrlQuery(route, true);
+    if (route.page === 'dashboard') {
+      void loadSchools(false);
+    } else if (!masterLoadedRef.current) {
+      // Hemat kuota: saat di Login atau Form, cukup muat daftar referensi NPSN (2 dokumen)
+      void reloadMasterSchools();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Dengarkan navigasi back/forward browser
+  useEffect(() => {
+    const handlePopState = () => {
+      const next = parseUrlRoute(Boolean(operatorSession), isAdmin);
+      setRoute(next);
+      setFormLaunchKey((k) => k + 1);
+      if (next.page === 'dashboard' && (!schoolsLoadedRef.current || schoolsDirtyRef.current)) {
+        void loadSchools(true);
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [loadSchools, operatorSession, isAdmin]);
+
+  const handleNavigateLogin = useCallback(() => {
+    const next: RouteState = { page: 'login' };
+    setRoute(next);
+    syncUrlQuery(next, false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+
+  const handleNavigateDashboard = useCallback(() => {
+    const next: RouteState = { page: 'dashboard' };
+    setRoute(next);
+    syncUrlQuery(next, false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (!schoolsLoadedRef.current || schoolsDirtyRef.current) {
+      void loadSchools(true);
+    } else if (Date.now() - lastSchoolsLoadedAtRef.current >= 45_000) {
+      void loadSchools(false);
+    }
+  }, [loadSchools]);
+
+  const handleOpenForm = useCallback(
+    (jenjang?: Jenjang, npsn?: string) => {
+      if (!isAdmin && !operatorSession) {
+        handleNavigateLogin();
+        return;
+      }
+      const cleanNpsn =
+        !isAdmin && operatorSession
+          ? operatorSession.npsn
+          : npsn
+            ? npsn.replace(/\D/g, '').slice(0, 8)
+            : undefined;
+      const targetJenjang =
+        !isAdmin && operatorSession ? operatorSession.jenjang : jenjang;
+
+      const next: RouteState = {
+        page: 'form',
+        jenjang: targetJenjang,
+        npsn: cleanNpsn,
+      };
+      setRoute(next);
+      setFormLaunchKey((k) => k + 1);
+      syncUrlQuery(next, false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [isAdmin, operatorSession, handleNavigateLogin]
+  );
+
+  const handleOperatorLoggedIn = useCallback(
+    (session: OperatorSession, isDefaultPass: boolean) => {
+      setOperatorSession(session);
+      setIsDefaultOperatorPassword(isDefaultPass);
+      const next: RouteState = {
+        page: 'form',
+        jenjang: session.jenjang,
+        npsn: session.npsn,
+      };
+      setRoute(next);
+      setFormLaunchKey((k) => k + 1);
+      syncUrlQuery(next, false);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    []
+  );
+
+  const handleUpdateOperatorSession = useCallback((updated: OperatorSession) => {
+    saveOperatorSession(updated);
+    setOperatorSession(updated);
+  }, []);
+
+  const handleLogoutOperator = useCallback(() => {
+    if (operatorSession) {
+      void reportOperatorPresence({
+        npsn: operatorSession.npsn,
+        namaSekolah: operatorSession.namaSekolah || `Sekolah ${operatorSession.npsn}`,
+        jenjang: operatorSession.jenjang,
+        kabupatenKota: operatorSession.kabupatenKota || '',
+        activity: 'offline',
+        currentSection: '',
+      });
+    }
+    clearOperatorSession();
+    setOperatorSession(null);
+    setIsDefaultOperatorPassword(false);
+    handleNavigateLogin();
+  }, [handleNavigateLogin, operatorSession]);
+
+  const handleAdminLoggedInFromLoginPage = useCallback(() => {
+    setIsAdmin(true);
+    handleNavigateDashboard();
+  }, [handleNavigateDashboard]);
+
+  const handleRefresh = useCallback(async () => {
+    await loadSchools(true);
+  }, [loadSchools]);
+
+  const handleDataChanged = useCallback(
+    async (savedRecord?: PortalSchoolRecord) => {
+      // Langsung perbarui state lokal Dashboard dengan rekaman terbaru dari server agar status "Sudah Mengirim" langsung tampil tanpa menunggu refresh
+      if (savedRecord?.npsn) {
+        const cleanSavedNpsn = savedRecord.npsn.replace(/\D/g, '');
+        setSchools((prev) => {
+          const exists = prev.some((s) => s.npsn.replace(/\D/g, '') === cleanSavedNpsn);
+          const next = exists
+            ? prev.map((s) => (s.npsn.replace(/\D/g, '') === cleanSavedNpsn ? savedRecord : s))
+            : [...prev, savedRecord];
+          return next.sort((a, b) => {
+            const kabCmp = a.identitas.kabupatenKota.localeCompare(b.identitas.kabupatenKota, 'id');
+            if (kabCmp !== 0) return kabCmp;
+            return a.identitas.namaSekolah.localeCompare(b.identitas.namaSekolah, 'id');
+          });
+        });
+      }
+      // Tandai agar Dashboard tetap menyegarkan daftar lengkap dari server saat dibuka
+      schoolsDirtyRef.current = true;
+      if (isAdmin) {
+        await reloadMasterSchools();
+      }
+    },
+    [isAdmin, reloadMasterSchools]
+  );
+
+  const handleOpenCreateSchoolFromAnywhere = useCallback(() => {
+    if (!isAdmin) return;
+    if (route.page !== 'dashboard') {
+      handleNavigateDashboard();
+    }
+    setOpenCreateSchoolNonce((n) => n + 1);
+  }, [isAdmin, route.page, handleNavigateDashboard]);
+
+  const handleDeleteSchool = useCallback(
+    async (npsn: string) => {
+      setGlobalLoading(true, 'Menghapus data sekolah dari database...');
+      try {
+        await deletePortalSchool(npsn);
+        const data = await listPortalSchools();
+        schoolsLoadedRef.current = true;
+        schoolsDirtyRef.current = false;
+        setSchools(data);
+      } finally {
+        setGlobalLoading(false);
+      }
+    },
+    [setGlobalLoading]
+  );
+
+  const effectiveFormNpsn = !isAdmin && operatorSession ? operatorSession.npsn : route.npsn;
+  const effectiveFormJenjang = !isAdmin && operatorSession ? operatorSession.jenjang : route.jenjang;
+  const activeChatNpsn = isAdmin
+    ? route.page === 'form'
+      ? route.npsn
+      : undefined
+    : operatorSession?.npsn || (route.page === 'form' ? route.npsn : undefined);
+
+  return (
+    <div className="min-h-screen bg-[#F4F7FA] text-slate-900 flex flex-col">
+      {/* Header Instansi Utama (disembunyikan pada halaman Login penuh agar bersih) */}
+      {route.page !== 'login' && (
+        <header className="sticky top-0 z-30 bg-[#1F4E78] text-white shadow-sm border-b border-[#163A59]">
+          <div className="max-w-[1440px] mx-auto px-3.5 sm:px-6 lg:px-8 py-2.5 sm:py-0 sm:h-16 flex items-center justify-between gap-2.5 sm:gap-4">
+            {/* Identitas Instansi */}
+            <button
+              type="button"
+              onClick={handleNavigateDashboard}
+              className="flex items-center gap-2.5 sm:gap-3 text-left min-w-0 group focus:outline-none"
+            >
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#0D6EFD] flex items-center justify-center shadow-sm shrink-0 group-hover:bg-[#0B5ED7] transition-colors">
+                <GraduationCap className="w-5 h-5 text-white" />
+              </div>
+              <div className="min-w-0 hidden sm:block">
+                <h1 className="text-sm sm:text-base font-bold tracking-tight text-white truncate">
+                  Portal Pendataan Pendidikan
+                </h1>
+                <p className="text-[11px] sm:text-xs text-blue-100/90 truncate">
+                  Provinsi Sulawesi Tenggara &bull; SMA &bull; SMK &bull; SLB
+                </p>
+              </div>
+              <div className="min-w-0 sm:hidden">
+                <h1 className="text-[12.5px] font-bold tracking-tight text-white leading-tight">
+                  Portal Pendataan Pendidikan
+                </h1>
+                <p className="text-[10px] text-blue-100/90 leading-tight mt-0.5">
+                  SMA • SMK • SLB
+                </p>
+              </div>
+            </button>
+
+            {/* Navigasi Utama & Status Akun */}
+            <div className="flex items-center gap-2 shrink-0">
+              {isAdmin && maintenance.enabled && (
+                <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/25 border border-amber-300/40 text-amber-100 text-xs font-semibold whitespace-nowrap">
+                  <Wrench className="w-3.5 h-3.5" />
+                  Maintenance Aktif
+                </span>
+              )}
+
+              {isAdmin && (
+                <div className="inline-flex items-center gap-1.5 shrink-0">
+                  <span className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 border border-emerald-400/30 text-emerald-100 text-xs font-semibold whitespace-nowrap">
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    Admin Aktif
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleLogoutAdmin()}
+                    title="Keluar dari akun Admin"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/35 border border-red-300/35 text-red-100 hover:text-white text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Keluar Admin</span>
+                    <span className="sm:hidden">Keluar</span>
+                  </button>
+                </div>
+              )}
+
+              {!isAdmin && operatorSession && adminOnline && (
+                <button
+                  type="button"
+                  onClick={() => setChatOpen(true)}
+                  title="Admin Dinas Pendidikan sedang online — klik untuk membuka Chat Admin"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-100 text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors"
+                >
+                  <span className="relative flex h-2 w-2 shrink-0">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-75" />
+                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+                  </span>
+                  <span className="hidden md:inline">Admin Dinas Online</span>
+                  <span className="md:hidden">Admin Online</span>
+                </button>
+              )}
+
+              {!isAdmin && operatorSession && (
+                <div className="hidden lg:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-xs text-blue-50 max-w-[260px]">
+                  <span className="font-mono font-semibold text-sky-200 shrink-0">
+                    {operatorSession.npsn}
+                  </span>
+                  <span className="truncate">
+                    {operatorSession.namaSekolah || 'Sekolah Baru'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleLogoutOperator}
+                    title="Keluar akun operator"
+                    className="p-1 text-blue-200 hover:text-white rounded shrink-0"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
+              <nav
+                aria-label="Navigasi Mode Portal"
+                className="flex items-center bg-[#163A59] p-1 rounded-xl border border-white/10"
+              >
+                <button
+                  type="button"
+                  onClick={handleNavigateDashboard}
+                  className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-sm font-semibold transition-all whitespace-nowrap ${
+                    route.page === 'dashboard'
+                      ? 'bg-[#0D6EFD] text-white shadow-sm'
+                      : 'text-blue-100 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  <BarChart3 className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="sm:hidden">Dashboard</span>
+                  <span className="hidden sm:inline">Dashboard Rekap</span>
+                </button>
+
+                {isAdmin || operatorSession ? (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenForm(route.jenjang, undefined)}
+                    className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-sm font-semibold transition-all whitespace-nowrap ${
+                      route.page === 'form'
+                        ? maintenance.enabled && !isAdmin
+                          ? 'bg-amber-600 text-white shadow-sm'
+                          : 'bg-[#0D6EFD] text-white shadow-sm'
+                        : maintenance.enabled && !isAdmin
+                          ? 'text-amber-200 hover:text-white hover:bg-white/10'
+                          : 'text-blue-100 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    {maintenance.enabled && !isAdmin ? (
+                      <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    ) : (
+                      <ClipboardEdit className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    )}
+                    <span className="sm:hidden">
+                      {maintenance.enabled && !isAdmin ? 'Terkunci' : 'Form Input'}
+                    </span>
+                    <span className="hidden sm:inline">
+                      {maintenance.enabled && !isAdmin ? 'Input Ditutup' : 'Form Input Operator'}
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleNavigateLogin}
+                    className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-sm font-semibold text-blue-100 hover:text-white hover:bg-white/10 transition-all whitespace-nowrap"
+                  >
+                    <LogIn className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                    <span className="sm:hidden">Login</span>
+                    <span className="hidden sm:inline">Login Operator</span>
+                  </button>
+                )}
+              </nav>
+            </div>
+          </div>
+        </header>
+      )}
+
+      {/* Konten Utama */}
+      {route.page === 'login' ? (
+        <LoginOperatorPage
+          masterSchools={masterSchools}
+          maintenance={maintenance}
+          announcement={announcement}
+          onOperatorLoggedIn={handleOperatorLoggedIn}
+          onAdminLoggedIn={handleAdminLoggedInFromLoginPage}
+          onSignInGoogle={handleSignInAdminGoogle}
+          onNavigateDashboard={handleNavigateDashboard}
+          onOpenChat={() => setChatOpen(true)}
+        />
+      ) : (
+        <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+          {route.page === 'dashboard' ? (
+            <DashboardRekapPage
+              schools={schools}
+              masterSchools={masterSchools}
+              isCustomMaster={isCustomMaster}
+              onMasterSchoolsUpdated={() => void reloadMasterSchools()}
+              isAdmin={isAdmin}
+              activeOperatorNpsn={isAdmin ? null : operatorSession?.npsn || null}
+              authUser={authUser}
+              maintenance={maintenance}
+              announcement={announcement}
+              onAnnouncementUpdated={setAnnouncement}
+              onlineOperators={onlineOperators}
+              loadingOnlineOperators={loadingOnlineOperators}
+              onlineLastCheckedMs={onlineLastCheckedMs}
+              onlineErrorMsg={onlineErrorMsg}
+              onRefreshOnlineOperators={handleRefreshOnlineOperators}
+              onSignInGoogle={handleSignInAdminGoogle}
+              onSignOutGoogle={handleSignOutGoogle}
+              onSetAdmin={setIsAdmin}
+              onRefresh={handleRefresh}
+              onOpenForm={handleOpenForm}
+              onOpenChat={() => {
+                setChatTargetOperator(null);
+                setChatOpen(true);
+              }}
+              onOpenBroadcast={() => {
+                setChatTargetOperator(null);
+                setOpenBroadcastNonce((n) => n + 1);
+                setChatOpen(true);
+              }}
+              onChatOperator={handleChatOnlineOperator}
+              onDeleteSchool={handleDeleteSchool}
+              setGlobalLoading={setGlobalLoading}
+              adminChatUnreadCount={adminChatStats.unreadCount}
+              adminChatOpenCount={adminChatStats.openCount}
+              openCreateSchoolNonce={openCreateSchoolNonce}
+            />
+          ) : maintenance.enabled && !isAdmin ? (
+            <MaintenanceView
+              config={maintenance}
+              operatorSession={operatorSession}
+              onNavigateDashboard={handleNavigateDashboard}
+              onOpenChat={() => setChatOpen(true)}
+              onNavigateLogin={handleNavigateLogin}
+              onLogoutOperator={operatorSession ? handleLogoutOperator : undefined}
+            />
+          ) : (
+            <FormOperatorPage
+              key={`form-${formLaunchKey}-${effectiveFormNpsn || 'new'}`}
+              initialJenjang={effectiveFormJenjang}
+              initialNpsn={effectiveFormNpsn}
+              operatorSession={isAdmin ? null : operatorSession}
+              isDefaultOperatorPassword={isDefaultOperatorPassword}
+              onOperatorSessionUpdated={handleUpdateOperatorSession}
+              onLogoutOperator={handleLogoutOperator}
+              isAdmin={isAdmin}
+              authUser={authUser}
+              announcement={announcement}
+              onSignInGoogle={handleSignInAdminGoogle}
+              onDataChanged={handleDataChanged}
+              onNavigateDashboard={handleNavigateDashboard}
+              setGlobalLoading={setGlobalLoading}
+              onActiveSectionChange={handleActiveFormSectionChange}
+            />
+          )}
+        </main>
+      )}
+
+      {/* Footer Instansi */}
+      {route.page !== 'login' && (
+        <footer className="border-t border-slate-200 bg-white/80 py-4 mt-8 no-print">
+          <div className="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
+            <p className="font-medium text-slate-600">
+              Portal Pendataan Kondisi Pendidikan &mdash; Provinsi Sulawesi Tenggara (SMA &bull; SMK &bull; SLB)
+            </p>
+            <p>
+              17 Kabupaten / Kota &bull; {masterSchools.length.toLocaleString('id-ID')} Satuan Pendidikan
+            </p>
+          </div>
+        </footer>
+      )}
+
+      {/* Kolom Chat Admin Real-Time (Operator & Inbox Admin) */}
+      <ChatAdminWidget
+        open={chatOpen}
+        onOpenChange={(nextOpen) => {
+          setChatOpen(nextOpen);
+          if (!nextOpen) setChatTargetOperator(null);
+        }}
+        isAdmin={isAdmin}
+        authUser={authUser}
+        onSignInGoogle={handleSignInGoogle}
+        masterSchools={masterSchools}
+        operatorSession={isAdmin ? null : operatorSession}
+        targetOperator={isAdmin ? chatTargetOperator : null}
+        onClearTargetOperator={() => setChatTargetOperator(null)}
+        onlineNpsns={onlineOperators.map((o) => o.npsn)}
+        reportedNpsns={schools.map((s) => s.npsn)}
+        openBroadcastNonce={openBroadcastNonce}
+        adminOnline={adminOnline}
+        activeNpsn={activeChatNpsn}
+        isFormPage={route.page === 'form'}
+        onOpenSchoolForm={handleOpenForm}
+        onAdminInboxStatsChange={setAdminChatStats}
+        onOpenCreateSchool={isAdmin ? handleOpenCreateSchoolFromAnywhere : undefined}
+        onOpenOnlineOperators={
+          isAdmin || operatorSession ? () => setOperatorOnlineModalOpen(true) : undefined
+        }
+      />
+
+      {/* Modal Daftar Operator Online (dibuka dari tombol mengambang di atas Chat Admin — untuk Admin & Operator) */}
+      {(isAdmin || Boolean(operatorSession)) && (
+        <OnlineOperatorsModal
+          open={operatorOnlineModalOpen}
+          onClose={() => setOperatorOnlineModalOpen(false)}
+          onlineOperators={onlineOperators}
+          loading={loadingOnlineOperators}
+          lastCheckedMs={onlineLastCheckedMs}
+          errorMsg={onlineErrorMsg}
+          onRefresh={() => void handleRefreshOnlineOperators()}
+          isAdmin={isAdmin}
+          currentOperatorNpsn={isAdmin ? null : operatorSession?.npsn || null}
+          isVerifiedAdminGoogle={isVerifiedAdminGoogle}
+          onConnectGoogleAdmin={() => void handleSignInAdminGoogle()}
+          onOpenSchoolForm={handleOpenForm}
+          onChatOperator={isAdmin ? handleChatOnlineOperator : undefined}
+          savedSchoolNpsns={savedSchoolNpsns}
+        />
+      )}
+
+      {/* Overlay Loading Global */}
+      <PortalLoadingOverlay
+        visible={loadingState.visible}
+        message={loadingState.message}
+      />
+    </div>
+  );
+}
+
+export default App;

@@ -1,0 +1,8 @@
+{
+  "name": "Remix PORTAL PENDATAAN PENDIDIKAN PROVINSI SULAWESI TENGGARA",
+  "description": "Aplikasi pendataan pendidikan Provinsi Sulawesi Tenggara untuk operator SMA, SMK, dan SLB: identitas sekolah, data siswa \u0026 KIP/PIP, gedung/ruang, peralatan, usulan kebutuhan, dan ekstrakurikuler.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
