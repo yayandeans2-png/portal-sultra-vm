@@ -9,11 +9,9 @@ import {
   Pencil,
   RefreshCw,
   Search,
-  ShieldCheck,
   Users,
   X,
 } from 'lucide-react';
-import { BOOTSTRAPPED_ADMIN_EMAIL } from '../../firebase';
 import { OperatorPresenceRecord } from '../../services/portalDataService';
 import { Jenjang } from '../../types/portal';
 
@@ -26,10 +24,8 @@ interface OnlineOperatorsModalProps {
   errorMsg?: string | null;
   onRefresh: () => void;
   isAdmin?: boolean;
+  isPresentationMode?: boolean;
   currentOperatorNpsn?: string | null;
-  isVerifiedAdminGoogle?: boolean;
-  googleAuthBusy?: boolean;
-  onConnectGoogleAdmin?: () => void;
   onOpenSchoolForm?: (jenjang: Jenjang, npsn: string) => void;
   onOpenSchoolDetail?: (npsn: string) => void;
   onChatOperator?: (op: OperatorPresenceRecord) => void;
@@ -54,16 +50,15 @@ export function OnlineOperatorsModal({
   errorMsg,
   onRefresh,
   isAdmin = true,
+  isPresentationMode = false,
   currentOperatorNpsn = null,
-  isVerifiedAdminGoogle = false,
-  googleAuthBusy = false,
-  onConnectGoogleAdmin,
   onOpenSchoolForm,
   onOpenSchoolDetail,
   onChatOperator,
   savedSchoolNpsns,
 }: OnlineOperatorsModalProps) {
-  const canViewList = isAdmin ? isVerifiedAdminGoogle : true;
+  const isViewerOrAdmin = isAdmin || isPresentationMode;
+  const showActionColumn = isAdmin || (isPresentationMode && Boolean(onOpenSchoolDetail));
   const [filterMode, setFilterMode] = useState<'all' | 'inputting' | 'online'>('all');
   const [search, setSearch] = useState('');
 
@@ -113,29 +108,29 @@ export function OnlineOperatorsModal({
             </div>
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-bold truncate">
-                {isAdmin
+                {isViewerOrAdmin
                   ? 'Pantau Operator Online & Sedang Menginput'
                   : 'Rekan Operator Sedang Online & Menginput'}
               </h3>
               <p className="text-[11px] text-blue-100/90 truncate">
-                {isAdmin
-                  ? 'Pemantauan Real-Time • Diperbarui otomatis tanpa perlu refresh'
-                  : 'Semangat bersama! Lihat sekolah lain yang sedang aktif mengisi data sekarang'}
+                {isPresentationMode
+                  ? 'Mode Presentasi (Baca Saja) • Pemantauan Real-Time tanpa login Google'
+                  : isAdmin
+                    ? 'Pemantauan Real-Time • Diperbarui otomatis tanpa perlu refresh'
+                    : 'Semangat bersama! Lihat sekolah lain yang sedang aktif mengisi data sekarang'}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            {canViewList && (
-              <button
-                type="button"
-                disabled={loading}
-                onClick={onRefresh}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-white/15 hover:bg-white/25 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                {loading ? 'Memuat...' : 'Refresh'}
-              </button>
-            )}
+            <button
+              type="button"
+              disabled={loading}
+              onClick={onRefresh}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-white/15 hover:bg-white/25 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              {loading ? 'Memuat...' : 'Refresh'}
+            </button>
             <button
               type="button"
               onClick={onClose}
@@ -149,37 +144,7 @@ export function OnlineOperatorsModal({
 
         {/* Konten */}
         <div className="p-5 flex-1 overflow-y-auto space-y-4">
-          {!canViewList ? (
-            <div className="p-6 rounded-xl bg-sky-50 border border-sky-200 text-center space-y-3">
-              <ShieldCheck className="w-8 h-8 text-[#1F4E78] mx-auto" />
-              <div className="space-y-1 max-w-md mx-auto">
-                <p className="text-sm font-bold text-[#1F4E78]">
-                  Hubungkan Akun Google Admin untuk Memeriksa Operator Online
-                </p>
-                <p className="text-xs text-slate-600 leading-relaxed">
-                  Daftar operator yang sedang online hanya dapat diakses oleh akun Google Admin
-                  terverifikasi (<strong>{BOOTSTRAPPED_ADMIN_EMAIL}</strong>) demi keamanan data
-                  provinsi.
-                </p>
-              </div>
-              {onConnectGoogleAdmin && (
-                <button
-                  type="button"
-                  disabled={googleAuthBusy}
-                  onClick={onConnectGoogleAdmin}
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#163A59] disabled:opacity-60 rounded-lg shadow-xs transition-colors"
-                >
-                  {googleAuthBusy ? (
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                  ) : (
-                    <ShieldCheck className="w-4 h-4" />
-                  )}
-                  {googleAuthBusy ? 'Menghubungkan...' : 'Hubungkan Google Admin'}
-                </button>
-              )}
-            </div>
-          ) : (
-            <>
+          <>
               {errorMsg && (
                 <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
                   {errorMsg}
@@ -310,7 +275,7 @@ export function OnlineOperatorsModal({
                           <th className="py-2.5 px-3 font-semibold">Kabupaten / Kota</th>
                           <th className="py-2.5 px-3 font-semibold">Bagian Dibuka</th>
                           <th className="py-2.5 px-3 font-semibold">Aktivitas</th>
-                          {isAdmin && (
+                          {showActionColumn && (
                             <th className="py-2.5 px-3 font-semibold text-right">Aksi</th>
                           )}
                         </tr>
@@ -371,10 +336,10 @@ export function OnlineOperatorsModal({
                                   {formatRelativeSeconds(op.lastActiveMs, referenceMs)}
                                 </span>
                               </td>
-                              {isAdmin && (
+                              {showActionColumn && (
                                 <td className="py-2.5 px-3 text-right whitespace-nowrap">
                                   <div className="inline-flex items-center gap-1.5">
-                                    {onChatOperator && (
+                                    {isAdmin && onChatOperator && (
                                       <button
                                         type="button"
                                         onClick={() => {
@@ -401,7 +366,7 @@ export function OnlineOperatorsModal({
                                         Detail
                                       </button>
                                     )}
-                                    {onOpenSchoolForm && (
+                                    {isAdmin && onOpenSchoolForm && (
                                       <button
                                         type="button"
                                         onClick={() => {
@@ -442,8 +407,7 @@ export function OnlineOperatorsModal({
                   </span>
                 )}
               </div>
-            </>
-          )}
+          </>
         </div>
       </div>
     </div>

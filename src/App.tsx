@@ -3,6 +3,7 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   BarChart3,
   ClipboardEdit,
+  Eye,
   GraduationCap,
   Lock,
   LogIn,
@@ -12,13 +13,16 @@ import {
 } from 'lucide-react';
 import {
   auth,
-  BOOTSTRAPPED_ADMIN_EMAIL,
-  getSheetsAccessToken,
   isVerifiedAdminGoogleUser,
   signInAdminWithGoogleSheets,
   signInWithGoogleWorkspace,
   signOutApp,
 } from './firebase';
+import {
+  clearAdminAuthToken,
+  ClientAdminRole,
+  getAdminTokenRole,
+} from './services/portalApiClient';
 import { Jenjang, JENJANG_LIST, NormalizedMasterSchool, PortalSchoolRecord } from './types/portal';
 import {
   AnnouncementConfig,
@@ -118,10 +122,21 @@ export function App() {
   const [isDefaultOperatorPassword, setIsDefaultOperatorPassword] = useState(false);
 
   const [authUser, setAuthUser] = useState<User | null>(() => auth.currentUser);
-  const [isAdmin, setIsAdmin] = useState<boolean>(() => isVerifiedAdminGoogleUser(auth.currentUser));
+  const [passwordAdminRole, setPasswordAdminRole] = useState<ClientAdminRole | null>(() =>
+    getAdminTokenRole()
+  );
+
+  const isVerifiedAdminGoogle = isVerifiedAdminGoogleUser(authUser);
+  const adminRole: ClientAdminRole | null = isVerifiedAdminGoogle ? 'admin' : passwordAdminRole;
+  const isAdmin = adminRole === 'admin';
+  const isPresentationMode = adminRole === 'viewer';
+  const hasAdminViewAccess = isAdmin || isPresentationMode;
 
   const [route, setRoute] = useState<RouteState>(() =>
-    parseUrlRoute(Boolean(getSavedOperatorSession()), isVerifiedAdminGoogleUser(auth.currentUser))
+    parseUrlRoute(
+      Boolean(getSavedOperatorSession()),
+      isVerifiedAdminGoogleUser(auth.currentUser) || Boolean(getAdminTokenRole())
+    )
   );
   const [formLaunchKey, setFormLaunchKey] = useState(0);
   const [chatOpen, setChatOpen] = useState(false);
@@ -227,9 +242,6 @@ export function App() {
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => {
       setAuthUser(u);
-      if (isVerifiedAdminGoogleUser(u)) {
-        setIsAdmin(true);
-      }
     });
     return () => unsub();
   }, []);
@@ -310,13 +322,12 @@ export function App() {
     };
   }, [isAdmin, operatorSession, route.page, maintenance.enabled, activeFormSection]);
 
-  const isVerifiedAdminGoogle = isVerifiedAdminGoogleUser(authUser);
-
   // Fungsi muat daftar operator online (dipakai otomatis oleh polling real-time maupun klik manual)
+  // Bisa diakses Admin Penuh (via Sandi maupun Google), Mode Presentasi, maupun Operator aktif!
   const fetchOnlineOperators = useCallback(
     async (silent = false) => {
-      const canAsAdmin = isAdmin && isVerifiedAdminGoogleUser(auth.currentUser);
-      const canAsOperator = !isAdmin && Boolean(operatorSession);
+      const canAsAdmin = hasAdminViewAccess;
+      const canAsOperator = !hasAdminViewAccess && Boolean(operatorSession);
       if (!canAsAdmin && !canAsOperator) return;
       if (!silent) {
         setLoadingOnlineOperators(true);
@@ -338,17 +349,17 @@ export function App() {
         }
       }
     },
-    [isAdmin, operatorSession]
+    [hasAdminViewAccess, operatorSession]
   );
 
   const handleRefreshOnlineOperators = useCallback(async () => {
     await fetchOnlineOperators(false);
   }, [fetchOnlineOperators]);
 
-  // Pantau operator online secara real-time otomatis (Admin tiap 8 detik, Operator tiap 20 detik agar hemat egress)
+  // Pantau operator online secara real-time otomatis (Admin/Presentasi tiap 8 detik, Operator tiap 20 detik agar hemat egress)
   useEffect(() => {
-    const canAsAdmin = isAdmin && isVerifiedAdminGoogle;
-    const canAsOperator = !isAdmin && Boolean(operatorSession);
+    const canAsAdmin = hasAdminViewAccess;
+    const canAsOperator = !hasAdminViewAccess && Boolean(operatorSession);
     if (!canAsAdmin && !canAsOperator) {
       setOnlineOperators([]);
       setOnlineLastCheckedMs(null);
@@ -395,11 +406,11 @@ export function App() {
       window.clearInterval(intervalId);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [isAdmin, isVerifiedAdminGoogle, operatorSession, fetchOnlineOperators]);
+  }, [hasAdminViewAccess, operatorSession, fetchOnlineOperators]);
 
-  // Kirim status kehadiran Admin Dinas secara real-time agar operator mengetahui saat Admin sedang online
+  // Kirim status kehadiran Admin Dinas secara real-time (Admin Penuh via Sandi maupun Google)
   useEffect(() => {
-    if (!isAdmin || !isVerifiedAdminGoogle) return;
+    if (!isAdmin) return;
 
     void reportAdminPresence(true);
 
@@ -427,7 +438,7 @@ export function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', handlePageHide);
     };
-  }, [isAdmin, isVerifiedAdminGoogle]);
+  }, [isAdmin]);
 
   // Pantau status Admin Dinas Online dari akun Operator (tiap 15 detik saat tab aktif)
   useEffect(() => {
@@ -483,44 +494,41 @@ export function App() {
   const handleSignInGoogle = useCallback(async (): Promise<User | null> => {
     const res = await signInWithGoogleWorkspace();
     setAuthUser(res.user);
-    if (isVerifiedAdminGoogleUser(res.user)) {
-      setIsAdmin(true);
-    }
     return res.user;
   }, []);
 
   const handleSignInAdminGoogle = useCallback(async (): Promise<User | null> => {
     if (isVerifiedAdminGoogleUser(auth.currentUser)) {
       setAuthUser(auth.currentUser);
-      setIsAdmin(true);
       return auth.currentUser;
     }
     const res = await signInAdminWithGoogleSheets();
     setAuthUser(res.user);
-    if (isVerifiedAdminGoogleUser(res.user)) {
-      setIsAdmin(true);
-    }
     return res.user;
   }, []);
 
   const handleSignOutGoogle = useCallback(async () => {
-    if (isAdmin) {
+    if (isAdmin && !passwordAdminRole) {
       void reportAdminPresence(false);
     }
     await signOutApp();
     setAuthUser(null);
-    setIsAdmin(false);
-  }, [isAdmin]);
+  }, [isAdmin, passwordAdminRole]);
 
   const handleLogoutAdmin = useCallback(async () => {
-    void reportAdminPresence(false);
+    if (isAdmin) {
+      void reportAdminPresence(false);
+    }
+    clearAdminAuthToken();
+    setPasswordAdminRole(null);
     try {
-      await signOutApp();
+      if (auth.currentUser) {
+        await signOutApp();
+      }
     } catch {
       // Abaikan jika sesi Firebase sudah kosong
     }
     setAuthUser(null);
-    setIsAdmin(false);
     setChatOpen(false);
     setChatTargetOperator(null);
     if (route.page === 'form' && !operatorSession) {
@@ -529,7 +537,7 @@ export function App() {
       syncUrlQuery(next, false);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-  }, [route.page, operatorSession]);
+  }, [isAdmin, route.page, operatorSession]);
 
   // Muat awal & pastikan query ?page=... selalu tersinkronisasi
   useEffect(() => {
@@ -643,10 +651,22 @@ export function App() {
     handleNavigateLogin();
   }, [handleNavigateLogin, operatorSession]);
 
-  const handleAdminLoggedInFromLoginPage = useCallback(() => {
-    setIsAdmin(true);
-    handleNavigateDashboard();
-  }, [handleNavigateDashboard]);
+  const handleAdminLoggedInFromLoginPage = useCallback(
+    (role: ClientAdminRole = 'admin') => {
+      if (role === 'admin' || role === 'viewer') {
+        setPasswordAdminRole(role);
+      }
+      handleNavigateDashboard();
+    },
+    [handleNavigateDashboard]
+  );
+
+  const handleAdminPasswordSessionChange = useCallback((role: ClientAdminRole | null) => {
+    if (!role) {
+      clearAdminAuthToken();
+    }
+    setPasswordAdminRole(role);
+  }, []);
 
   const handleRefresh = useCallback(async () => {
     await loadSchools(true);
@@ -771,6 +791,25 @@ export function App() {
                 </div>
               )}
 
+              {isPresentationMode && (
+                <div className="inline-flex items-center gap-1.5 shrink-0">
+                  <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-300/40 text-amber-100 text-xs font-semibold whitespace-nowrap">
+                    <Eye className="w-3.5 h-3.5" />
+                    Mode Presentasi (Baca Saja)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void handleLogoutAdmin()}
+                    title="Keluar dari Mode Presentasi"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-500/20 hover:bg-red-500/35 border border-red-300/35 text-red-100 hover:text-white text-[11px] sm:text-xs font-semibold whitespace-nowrap transition-colors"
+                  >
+                    <LogOut className="w-3.5 h-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Keluar Presentasi</span>
+                    <span className="sm:hidden">Keluar</span>
+                  </button>
+                </div>
+              )}
+
               {!isAdmin && operatorSession && adminOnline && (
                 <button
                   type="button"
@@ -824,7 +863,7 @@ export function App() {
                   <span className="hidden sm:inline">Dashboard Rekap</span>
                 </button>
 
-                {isAdmin || operatorSession ? (
+                {isAdmin || (!isPresentationMode && operatorSession) ? (
                   <button
                     type="button"
                     onClick={() => handleOpenForm(route.jenjang, undefined)}
@@ -850,7 +889,7 @@ export function App() {
                       {maintenance.enabled && !isAdmin ? 'Input Ditutup' : 'Form Input Operator'}
                     </span>
                   </button>
-                ) : (
+                ) : !isPresentationMode ? (
                   <button
                     type="button"
                     onClick={handleNavigateLogin}
@@ -860,7 +899,7 @@ export function App() {
                     <span className="sm:hidden">Login</span>
                     <span className="hidden sm:inline">Login Operator</span>
                   </button>
-                )}
+                ) : null}
               </nav>
             </div>
           </div>
@@ -888,7 +927,9 @@ export function App() {
               isCustomMaster={isCustomMaster}
               onMasterSchoolsUpdated={() => void reloadMasterSchools()}
               isAdmin={isAdmin}
-              activeOperatorNpsn={isAdmin ? null : operatorSession?.npsn || null}
+              isPresentationMode={isPresentationMode}
+              adminRole={adminRole}
+              activeOperatorNpsn={hasAdminViewAccess ? null : operatorSession?.npsn || null}
               authUser={authUser}
               maintenance={maintenance}
               announcement={announcement}
@@ -900,7 +941,8 @@ export function App() {
               onRefreshOnlineOperators={handleRefreshOnlineOperators}
               onSignInGoogle={handleSignInAdminGoogle}
               onSignOutGoogle={handleSignOutGoogle}
-              onSetAdmin={setIsAdmin}
+              onAdminPasswordSessionChange={handleAdminPasswordSessionChange}
+              onLogoutAdmin={() => void handleLogoutAdmin()}
               onRefresh={handleRefresh}
               onOpenForm={handleOpenForm}
               onOpenChat={() => {
@@ -964,7 +1006,7 @@ export function App() {
         </footer>
       )}
 
-      {/* Kolom Chat Admin Real-Time (Operator & Inbox Admin) */}
+      {/* Kolom Chat Admin Real-Time (Operator & Inbox Admin — Mode Presentasi hanya tampilkan tombol Operator Online) */}
       <ChatAdminWidget
         open={chatOpen}
         onOpenChange={(nextOpen) => {
@@ -972,10 +1014,11 @@ export function App() {
           if (!nextOpen) setChatTargetOperator(null);
         }}
         isAdmin={isAdmin}
+        isPresentationMode={isPresentationMode}
         authUser={authUser}
         onSignInGoogle={handleSignInGoogle}
         masterSchools={masterSchools}
-        operatorSession={isAdmin ? null : operatorSession}
+        operatorSession={hasAdminViewAccess ? null : operatorSession}
         targetOperator={isAdmin ? chatTargetOperator : null}
         onClearTargetOperator={() => setChatTargetOperator(null)}
         onlineNpsns={onlineOperators.map((o) => o.npsn)}
@@ -988,12 +1031,12 @@ export function App() {
         onAdminInboxStatsChange={setAdminChatStats}
         onOpenCreateSchool={isAdmin ? handleOpenCreateSchoolFromAnywhere : undefined}
         onOpenOnlineOperators={
-          isAdmin || operatorSession ? () => setOperatorOnlineModalOpen(true) : undefined
+          hasAdminViewAccess || operatorSession ? () => setOperatorOnlineModalOpen(true) : undefined
         }
       />
 
-      {/* Modal Daftar Operator Online (dibuka dari tombol mengambang di atas Chat Admin — untuk Admin & Operator) */}
-      {(isAdmin || Boolean(operatorSession)) && (
+      {/* Modal Daftar Operator Online (untuk Admin, Mode Presentasi, & Operator — tanpa perlu login Google) */}
+      {(hasAdminViewAccess || Boolean(operatorSession)) && (
         <OnlineOperatorsModal
           open={operatorOnlineModalOpen}
           onClose={() => setOperatorOnlineModalOpen(false)}
@@ -1003,10 +1046,9 @@ export function App() {
           errorMsg={onlineErrorMsg}
           onRefresh={() => void handleRefreshOnlineOperators()}
           isAdmin={isAdmin}
-          currentOperatorNpsn={isAdmin ? null : operatorSession?.npsn || null}
-          isVerifiedAdminGoogle={isVerifiedAdminGoogle}
-          onConnectGoogleAdmin={() => void handleSignInAdminGoogle()}
-          onOpenSchoolForm={handleOpenForm}
+          isPresentationMode={isPresentationMode}
+          currentOperatorNpsn={hasAdminViewAccess ? null : operatorSession?.npsn || null}
+          onOpenSchoolForm={isAdmin ? handleOpenForm : undefined}
           onChatOperator={isAdmin ? handleChatOnlineOperator : undefined}
           savedSchoolNpsns={savedSchoolNpsns}
         />

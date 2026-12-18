@@ -1,9 +1,9 @@
-import {
-  auth,
-  BOOTSTRAPPED_ADMIN_EMAIL,
-  isVerifiedAdminGoogleUser,
-} from '../firebase';
-import { apiFetch } from './portalApiClient';
+import { auth, isVerifiedAdminGoogleUser } from '../firebase';
+import { apiFetch, getAdminTokenRole } from './portalApiClient';
+
+function hasFullAdminSession(): boolean {
+  return isVerifiedAdminGoogleUser(auth.currentUser) || getAdminTokenRole() === 'admin';
+}
 
 export type ChatSenderRole = 'operator' | 'admin';
 export type ChatThreadStatus = 'open' | 'resolved';
@@ -252,12 +252,9 @@ export async function sendAdminChatReply(
   text: string,
   _currentUnreadByOperator = 0
 ): Promise<void> {
-  const user = auth.currentUser;
-  if (!isVerifiedAdminGoogleUser(user) || !user) {
+  if (!hasFullAdminSession()) {
     throw new Error(
-      user?.email
-        ? `Akun Google aktif (${user.email}) bukan akun Admin Dinas. Silakan ganti ke akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) untuk membalas chat.`
-        : `Hubungkan akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) terlebih dahulu untuk membalas chat.`
+      'Sesi Admin Penuh diperlukan untuk membalas chat. Silakan masuk dengan Sandi Admin Penuh atau akun Google Admin.'
     );
   }
 
@@ -285,7 +282,7 @@ export async function markThreadReadByOperator(uid: string): Promise<void> {
 }
 
 export async function markThreadReadByAdmin(threadId: string): Promise<void> {
-  if (!isVerifiedAdminGoogleUser(auth.currentUser)) return;
+  if (!hasFullAdminSession()) return;
   try {
     await apiFetch(`/chat/threads/${encodeURIComponent(threadId)}/read`, {
       method: 'POST',
@@ -301,13 +298,8 @@ export async function updateThreadStatusByAdmin(
   threadId: string,
   status: ChatThreadStatus
 ): Promise<void> {
-  const user = auth.currentUser;
-  if (!isVerifiedAdminGoogleUser(user)) {
-    throw new Error(
-      user?.email
-        ? `Akun Google aktif (${user.email}) bukan akun Admin Dinas. Silakan ganti ke akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}).`
-        : `Hubungkan akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) terlebih dahulu.`
-    );
+  if (!hasFullAdminSession()) {
+    throw new Error('Sesi Admin Penuh diperlukan untuk mengubah status percakapan.');
   }
   await apiFetch(`/chat/threads/${encodeURIComponent(threadId)}/status`, {
     method: 'PATCH',
@@ -321,13 +313,8 @@ export async function sendAdminDirectMessageToOperator(params: {
   namaSekolah: string;
   text: string;
 }): Promise<string> {
-  const user = auth.currentUser;
-  if (!isVerifiedAdminGoogleUser(user) || !user) {
-    throw new Error(
-      user?.email
-        ? `Akun Google aktif (${user.email}) bukan akun Admin Dinas. Silakan ganti ke akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}).`
-        : `Hubungkan akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) terlebih dahulu untuk mengirim pesan ke operator.`
-    );
+  if (!hasFullAdminSession()) {
+    throw new Error('Sesi Admin Penuh diperlukan untuk mengirim pesan ke operator.');
   }
 
   const res = await apiFetch<{ ok: boolean; threadId: string }>('/chat/admin-direct', {
@@ -380,13 +367,8 @@ export async function sendAdminBroadcastMessage(params: {
   jenjang?: string;
   kabupatenKota?: string;
 }): Promise<{ sentCount: number; broadcastId: string; sentAt: string }> {
-  const user = auth.currentUser;
-  if (!isVerifiedAdminGoogleUser(user) || !user) {
-    throw new Error(
-      user?.email
-        ? `Akun Google aktif (${user.email}) bukan akun Admin Dinas. Silakan ganti ke akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}).`
-        : `Hubungkan akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) terlebih dahulu untuk mengirim pesan broadcast.`
-    );
+  if (!hasFullAdminSession()) {
+    throw new Error('Sesi Admin Penuh diperlukan untuk mengirim pesan broadcast.');
   }
 
   const cleanText = params.text.trim().slice(0, 940);
@@ -418,7 +400,7 @@ export async function sendAdminBroadcastMessage(params: {
 }
 
 export async function fetchAdminBroadcastHistory(): Promise<BroadcastLogEntry[]> {
-  if (!isVerifiedAdminGoogleUser(auth.currentUser)) return [];
+  if (!hasFullAdminSession()) return [];
   try {
     const res = await apiFetch<{ ok: boolean; items: BroadcastLogEntry[] }>(
       '/chat/broadcast-history',

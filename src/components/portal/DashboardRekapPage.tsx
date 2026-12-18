@@ -12,6 +12,7 @@ import {
   Download,
   ExternalLink,
   Eye,
+  EyeOff,
   FileSpreadsheet,
   KeyRound,
   Loader2,
@@ -39,28 +40,33 @@ import {
   SiswaIndividuRow,
 } from '../../types/portal';
 import {
+  AdminAuthStatus,
   AnnouncementConfig,
   AnnouncementItem,
   DEFAULT_ANNOUNCEMENT_CONFIG,
   DEFAULT_MAINTENANCE_CONFIG,
   exportRowsToCsv,
   exportRowsToExcel,
+  fetchAdminAuthStatus,
   fetchKmStudentsForExport,
   fetchKmStudentsPage,
   getActiveAnnouncementItems,
   getLocalMigrationSummary,
+  isCurrentUserAdmin,
   KmStudentCounts,
   KmStudentServerRow,
   LocalMigrationSummary,
+  loginWithAdminPassword,
   MaintenanceConfig,
   migrateLocalDataToCloud,
   normalizeAnnouncementConfig,
   OperatorPresenceRecord,
   saveAnnouncementConfig,
   saveMaintenanceConfig,
+  setupInitialAdminCredentials,
   syncAllStudentRecaps,
-  verifyAdminPin,
 } from '../../services/portalDataService';
+import { ClientAdminRole } from '../../services/portalApiClient';
 import { BOOTSTRAPPED_ADMIN_EMAIL, isVerifiedAdminGoogleUser } from '../../firebase';
 import { formatNumber } from '../../utils/exportUtils';
 import { AdminPasswordModal } from './AdminPasswordModal';
@@ -91,6 +97,8 @@ interface DashboardRekapPageProps {
   isCustomMaster: boolean;
   onMasterSchoolsUpdated: () => void;
   isAdmin: boolean;
+  isPresentationMode?: boolean;
+  adminRole?: ClientAdminRole | null;
   activeOperatorNpsn?: string | null;
   authUser: User | null;
   maintenance: MaintenanceConfig;
@@ -103,7 +111,8 @@ interface DashboardRekapPageProps {
   onRefreshOnlineOperators: () => Promise<void>;
   onSignInGoogle: () => Promise<User | null>;
   onSignOutGoogle: () => Promise<void>;
-  onSetAdmin: (active: boolean) => void;
+  onAdminPasswordSessionChange: (role: ClientAdminRole | null) => void;
+  onLogoutAdmin: () => void;
   onRefresh: () => Promise<void>;
   onOpenForm: (jenjang?: Jenjang, npsn?: string) => void;
   onOpenChat: () => void;
@@ -122,6 +131,8 @@ export function DashboardRekapPage({
   isCustomMaster,
   onMasterSchoolsUpdated,
   isAdmin,
+  isPresentationMode = false,
+  adminRole = null,
   activeOperatorNpsn = null,
   authUser,
   maintenance,
@@ -133,8 +144,8 @@ export function DashboardRekapPage({
   onlineErrorMsg,
   onRefreshOnlineOperators,
   onSignInGoogle,
-  onSignOutGoogle,
-  onSetAdmin,
+  onAdminPasswordSessionChange,
+  onLogoutAdmin,
   onRefresh,
   onOpenForm,
   onOpenChat,
@@ -169,7 +180,14 @@ export function DashboardRekapPage({
   const [annSaving, setAnnSaving] = useState(false);
   const [annError, setAnnError] = useState<string | null>(null);
   const [pinInput, setPinInput] = useState('');
+  const [showPinInput, setShowPinInput] = useState(false);
+  const [pinBusy, setPinBusy] = useState(false);
   const [pinError, setPinError] = useState<string | null>(null);
+  const [adminAuthStatus, setAdminAuthStatus] = useState<AdminAuthStatus | null>(null);
+  const [loadingAdminAuthStatus, setLoadingAdminAuthStatus] = useState(false);
+  const [setupAdminPass, setSetupAdminPass] = useState('');
+  const [setupAdminConfirm, setSetupAdminConfirm] = useState('');
+  const [setupPresentationPass, setSetupPresentationPass] = useState('');
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
   const [googleAuthBusy, setGoogleAuthBusy] = useState(false);
 
@@ -268,6 +286,27 @@ export function DashboardRekapPage({
   const KM_PAGE_SIZE = 100;
 
   const isVerifiedAdminGoogle = isVerifiedAdminGoogleUser(authUser);
+  const canViewAdminData = isAdmin || isPresentationMode;
+  const hasFullServerAdminAuth = isAdmin && (isVerifiedAdminGoogle || isCurrentUserAdmin());
+
+  useEffect(() => {
+    if (!pinModalOpen) return;
+    let cancelled = false;
+    setLoadingAdminAuthStatus(true);
+    void fetchAdminAuthStatus()
+      .then((status) => {
+        if (!cancelled) setAdminAuthStatus(status);
+      })
+      .catch(() => {
+        // Biarkan form login tetap bisa dicoba
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAdminAuthStatus(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pinModalOpen]);
 
   // Debounce pencarian pada Tab Siswa Kurang Mampu agar tidak query di setiap ketikan huruf
   useEffect(() => {
@@ -283,9 +322,9 @@ export function DashboardRekapPage({
   }, [detailJenjang, kmKabFilter, kmBantuanFilter, debouncedKmSearch, sortState]);
 
   // Muat halaman aktif Tab Siswa Kurang Mampu & Bantuan via 1 query SQL server-side (instan < 0,5 detik!)
+  // Dapat diakses oleh Admin Penuh (Sandi maupun Google) serta Mode Presentasi (Baca Saja)
   useEffect(() => {
-    if (!isAdmin || activeDetailTab !== 'siswaKm') return;
-    if (!isVerifiedAdminGoogle) return;
+    if (!canViewAdminData || activeDetailTab !== 'siswaKm') return;
 
     const reqSeq = ++kmRequestSeqRef.current;
     setLoadingAdminStudents(true);
@@ -316,8 +355,8 @@ export function DashboardRekapPage({
         }
       });
   }, [
-    isAdmin,
-    isVerifiedAdminGoogle,
+    canViewAdminData,
+    adminRole,
     activeDetailTab,
     detailJenjang,
     kmKabFilter,
@@ -376,6 +415,8 @@ export function DashboardRekapPage({
       kip: 0,
       belum: 0,
       totalKm: 0,
+      mampuBantuan: 0,
+      mampuTidak: 0,
       ruang: 0,
       baik: 0,
       rusak: 0,
@@ -390,12 +431,24 @@ export function DashboardRekapPage({
 
     for (const { rec, stats } of enrichedSchools) {
       const target = map[rec.identitas.jenjang];
+      const siswaMampuTotal = Math.max(
+        0,
+        stats.rekapSiswa.totalSiswa - stats.rekapSiswa.totalKurangMampu
+      );
+      const mampuBantuan = Math.min(
+        siswaMampuTotal,
+        Math.max(0, Number(stats.rekapSiswa.mampuBantuan) || 0)
+      );
+      const mampuTidak = Math.max(0, siswaMampuTotal - mampuBantuan);
+
       target.sekolah += 1;
       target.totalSiswa += stats.rekapSiswa.totalSiswa;
       target.pip += stats.rekapSiswa.kurangMampuPip;
       target.kip += stats.rekapSiswa.kurangMampuKip;
       target.belum += stats.rekapSiswa.kurangMampuBelum;
       target.totalKm += stats.rekapSiswa.totalKurangMampu;
+      target.mampuBantuan += mampuBantuan;
+      target.mampuTidak += mampuTidak;
       target.ruang += stats.totalRuang;
       target.baik += stats.ruangBaik;
       target.rusak += stats.ruangRusakTotal;
@@ -411,6 +464,8 @@ export function DashboardRekapPage({
         kip: acc.kip + r.kip,
         belum: acc.belum + r.belum,
         totalKm: acc.totalKm + r.totalKm,
+        mampuBantuan: acc.mampuBantuan + r.mampuBantuan,
+        mampuTidak: acc.mampuTidak + r.mampuTidak,
         ruang: acc.ruang + r.ruang,
         baik: acc.baik + r.baik,
         rusak: acc.rusak + r.rusak,
@@ -423,6 +478,8 @@ export function DashboardRekapPage({
         kip: 0,
         belum: 0,
         totalKm: 0,
+        mampuBantuan: 0,
+        mampuTidak: 0,
         ruang: 0,
         baik: 0,
         rusak: 0,
@@ -438,6 +495,9 @@ export function DashboardRekapPage({
   // ===========================================================================
   const kabRows = useMemo(() => {
     const q = kabSearch.trim().toLowerCase();
+    const reportedNpsnSet = new Set(
+      enrichedSchools.map(({ rec }) => rec.npsn.replace(/\D/g, ''))
+    );
 
     return KABUPATEN_KOTA_SULTRA_RESMI.map((kab) => {
       const masterInKab = masterSchools.filter(
@@ -457,6 +517,9 @@ export function DashboardRekapPage({
       const kirSMA = sentInKab.filter(({ rec }) => rec.identitas.jenjang === 'SMA').length;
       const kirSMK = sentInKab.filter(({ rec }) => rec.identitas.jenjang === 'SMK').length;
       const kirSLB = sentInKab.filter(({ rec }) => rec.identitas.jenjang === 'SLB').length;
+      const belumKirim = masterInKab.filter(
+        (m) => !reportedNpsnSet.has(m.npsn.replace(/\D/g, ''))
+      ).length;
 
       let totalSiswa = 0;
       let pip = 0;
@@ -484,6 +547,7 @@ export function DashboardRekapPage({
         kabupatenKota: kab,
         patokan: masterInKab.length,
         kirimData: sentInKab.length,
+        belumKirim,
         rincianPatokan: `SMA ${patSMA} · SMK ${patSMK} · SLB ${patSLB}`,
         rincianKirim: `SMA ${kirSMA} · SMK ${kirSMK} · SLB ${kirSLB}`,
         totalSiswa,
@@ -571,6 +635,7 @@ export function DashboardRekapPage({
       (acc, r) => ({
         patokan: acc.patokan + r.patokan,
         kirimData: acc.kirimData + r.kirimData,
+        belumKirim: acc.belumKirim + r.belumKirim,
         totalSiswa: acc.totalSiswa + r.totalSiswa,
         pip: acc.pip + r.pip,
         kip: acc.kip + r.kip,
@@ -584,6 +649,7 @@ export function DashboardRekapPage({
       {
         patokan: 0,
         kirimData: 0,
+        belumKirim: 0,
         totalSiswa: 0,
         pip: 0,
         kip: 0,
@@ -1795,7 +1861,7 @@ export function DashboardRekapPage({
   };
 
   // ===========================================================================
-  // ADMIN LOGIN (GOOGLE / PIN), MIGRASI LOKAL -> CLOUD & SINKRON REKAP SISWA
+  // ADMIN LOGIN (SANDI ADMIN / PRESENTASI / GOOGLE), MIGRASI & SINKRON REKAP
   // ===========================================================================
   const handleAdminGoogleSignIn = async () => {
     setPinError(null);
@@ -1803,17 +1869,16 @@ export function DashboardRekapPage({
     try {
       const signedUser = await onSignInGoogle();
       if (isVerifiedAdminGoogleUser(signedUser)) {
-        onSetAdmin(true);
         setPinModalOpen(false);
         setBannerMsg(
-          `Terhubung ke database cloud sebagai ${signedUser?.email || signedUser?.displayName}. Mode Admin Aktif.`
+          `Terhubung ke database cloud sebagai ${signedUser?.email || signedUser?.displayName}. Mode Admin Penuh Aktif.`
         );
       } else if (signedUser?.email) {
         setPinError(
           `Akun Google ${signedUser.email} bukan akun Admin Dinas. Silakan pilih akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}).`
         );
         setBannerMsg(
-          `Akun Google ${signedUser.email} bukan akun Admin Dinas. Klik "Ganti ke Google Admin" lalu pilih ${BOOTSTRAPPED_ADMIN_EMAIL}.`
+          `Akun Google ${signedUser.email} bukan akun Admin Dinas. Gunakan Sandi Admin / Presentasi atau pilih akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}).`
         );
       }
     } catch (err) {
@@ -1825,31 +1890,93 @@ export function DashboardRekapPage({
     }
   };
 
-  const handleAdminPinSubmit = (e: React.FormEvent) => {
+  const handleAdminPinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (verifyAdminPin(pinInput)) {
-      onSetAdmin(true);
-      setPinModalOpen(false);
-      setPinInput('');
-      setPinError(null);
-      setBannerMsg(
-        isVerifiedAdminGoogle
-          ? 'Mode Admin Aktif. Menu khusus admin kini terbuka.'
-          : `Mode Admin Aktif. Klik "${authUser?.email ? 'Ganti ke Google Admin' : 'Hubungkan Google Admin'}" (${BOOTSTRAPPED_ADMIN_EMAIL}) untuk membalas chat & menyimpan perubahan cloud.`
-      );
-    } else {
-      setPinError('PIN Admin tidak sesuai.');
+    setPinError(null);
+    if (!pinInput.trim()) {
+      setPinError('Masukkan Sandi Admin Penuh atau Sandi Presentasi terlebih dahulu.');
+      return;
+    }
+    setPinBusy(true);
+    try {
+      const res = await loginWithAdminPassword(pinInput, 'auto');
+      if (res.ok && res.role) {
+        onAdminPasswordSessionChange(res.role);
+        setPinModalOpen(false);
+        setPinInput('');
+        setPinError(null);
+        setBannerMsg(
+          res.role === 'admin'
+            ? 'Mode Admin Penuh Aktif (tanpa akun Google). Semua menu pengelolaan, operator online, dan export terbuka — sesi otomatis keluar saat tab ditutup.'
+            : 'Mode Presentasi (Baca Saja) Aktif. Anda dapat mempresentasikan seluruh rekap, data siswa, operator online, dan export Excel secara aman tanpa tombol ubah/hapus.'
+        );
+      } else {
+        if (res.code === 'ADMIN_PASSWORD_NOT_CONFIGURED') {
+          const fresh = await fetchAdminAuthStatus().catch(() => null);
+          if (fresh) setAdminAuthStatus(fresh);
+        }
+        setPinError(res.error || 'Sandi Admin / Presentasi tidak sesuai.');
+      }
+    } finally {
+      setPinBusy(false);
+    }
+  };
+
+  const handleInitialAdminSetupSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPinError(null);
+    const cleanAdmin = setupAdminPass.trim();
+    const cleanPres = setupPresentationPass.trim();
+    if (cleanAdmin.length < 6) {
+      setPinError('Sandi Admin Penuh minimal 6 karakter.');
+      return;
+    }
+    if (cleanAdmin !== setupAdminConfirm.trim()) {
+      setPinError('Konfirmasi Sandi Admin Penuh tidak cocok.');
+      return;
+    }
+    if (cleanPres && cleanPres.length < 6) {
+      setPinError('Sandi Presentasi minimal 6 karakter (atau kosongkan jika belum diperlukan).');
+      return;
+    }
+    if (cleanPres && cleanPres === cleanAdmin) {
+      setPinError('Sandi Presentasi harus berbeda dengan Sandi Admin Penuh.');
+      return;
+    }
+
+    setPinBusy(true);
+    try {
+      const res = await setupInitialAdminCredentials({
+        adminPassword: cleanAdmin,
+        presentationPassword: cleanPres || undefined,
+      });
+      if (res.ok) {
+        onAdminPasswordSessionChange('admin');
+        setSetupAdminPass('');
+        setSetupAdminConfirm('');
+        setSetupPresentationPass('');
+        setPinModalOpen(false);
+        setBannerMsg(
+          res.presentationConfigured
+            ? 'Sandi Admin Penuh & Sandi Presentasi berhasil disimpan aman di server. Mode Admin Penuh kini aktif.'
+            : 'Sandi Admin Penuh berhasil disimpan aman di server. Anda dapat menambahkan Sandi Presentasi kapan saja lewat menu Daftar Akun & Sandi.'
+        );
+      } else {
+        setPinError(res.error || 'Gagal menyimpan pengaturan sandi awal.');
+      }
+    } finally {
+      setPinBusy(false);
     }
   };
 
   const handleMigrateLocalToCloud = async () => {
     setMigratingLocal(true);
     try {
-      if (!isVerifiedAdminGoogle) {
+      if (!hasFullServerAdminAuth) {
         const signed = await onSignInGoogle();
         if (!isVerifiedAdminGoogleUser(signed)) {
           setBannerMsg(
-            `Silakan masuk dengan akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) untuk memigrasi data ke database cloud.`
+            `Silakan masuk dengan Sandi Admin Penuh atau akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) untuk memigrasi data ke database cloud.`
           );
           return;
         }
@@ -1878,11 +2005,11 @@ export function DashboardRekapPage({
 
   const handleSyncRecapStudents = async () => {
     try {
-      if (!isVerifiedAdminGoogle) {
+      if (!hasFullServerAdminAuth) {
         const signed = await onSignInGoogle();
         if (!isVerifiedAdminGoogleUser(signed)) {
           setBannerMsg(
-            `Silakan masuk dengan akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) untuk menyinkronkan rekap siswa.`
+            `Silakan masuk dengan Sandi Admin Penuh atau akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) untuk menyinkronkan rekap siswa.`
           );
           return;
         }
@@ -1916,11 +2043,11 @@ export function DashboardRekapPage({
     setMaintError(null);
     setMaintSaving(true);
     try {
-      if (!isVerifiedAdminGoogle) {
+      if (!hasFullServerAdminAuth) {
         const signed = await onSignInGoogle();
         if (!isVerifiedAdminGoogleUser(signed)) {
           setMaintError(
-            `Silakan masuk dengan akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) untuk menyimpan pengaturan Mode Maintenance.`
+            `Silakan masuk dengan Sandi Admin Penuh atau akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) untuk menyimpan pengaturan Mode Maintenance.`
           );
           return;
         }
@@ -2002,11 +2129,11 @@ export function DashboardRekapPage({
     setAnnError(null);
     setAnnSaving(true);
     try {
-      if (!isVerifiedAdminGoogle) {
+      if (!hasFullServerAdminAuth) {
         const signed = await onSignInGoogle();
         if (!isVerifiedAdminGoogleUser(signed)) {
           setAnnError(
-            `Silakan masuk dengan akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) untuk menyimpan pengumuman running text.`
+            `Silakan masuk dengan Sandi Admin Penuh atau akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) untuk menyimpan pengumuman running text.`
           );
           return;
         }
@@ -2083,7 +2210,7 @@ export function DashboardRekapPage({
   ];
 
   const renderExportToolbar = (tabKey: 'gedung' | 'peralatan' | 'usulan' | 'ekskul', totalRows: number) => {
-    if (!isAdmin) return null;
+    if (!canViewAdminData) return null;
     const selectedCount = (selectedIds[tabKey] || new Set()).size;
     return (
       <div className="flex flex-wrap items-center gap-2">
@@ -2178,8 +2305,20 @@ export function DashboardRekapPage({
                 Dinas Pendidikan dan Kebudayaan Provinsi Sulawesi Tenggara
               </span>
               <span aria-hidden="true">·</span>
-              <span className={`font-semibold ${isAdmin ? 'text-emerald-700' : 'text-slate-600'}`}>
-                {isAdmin ? 'Mode Admin Aktif' : 'Mode Publik'}
+              <span
+                className={`font-semibold ${
+                  isAdmin
+                    ? 'text-emerald-700'
+                    : isPresentationMode
+                      ? 'text-amber-700'
+                      : 'text-slate-600'
+                }`}
+              >
+                {isAdmin
+                  ? 'Mode Admin Aktif'
+                  : isPresentationMode
+                    ? 'Mode Presentasi (Baca Saja)'
+                    : 'Mode Publik'}
               </span>
             </div>
             <h2 className="text-xl sm:text-2xl font-bold text-slate-900 mt-1 tracking-tight">
@@ -2188,7 +2327,7 @@ export function DashboardRekapPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
-            {!isAdmin ? (
+            {!canViewAdminData ? (
               <>
                 <button
                   type="button"
@@ -2208,26 +2347,26 @@ export function DashboardRekapPage({
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-[#1F4E78] bg-slate-50 border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
                 >
                   <Lock className="w-3.5 h-3.5" />
-                  Login Admin
+                  Login Admin / Presentasi
                 </button>
               </>
             ) : (
               <button
                 type="button"
-                  onClick={() => {
-                    onSetAdmin(false);
-                    setSheetsModalOpen(false);
-                    setDbExportModalOpen(false);
-                    setPatokanModalOpen(false);
-                    setAdminPasswordModalOpen(false);
-                    setMaintenanceModalOpen(false);
-                    setOnlineModalOpen(false);
-                    if (activeDetailTab === 'siswaKm') setActiveDetailTab('sekolah');
-                  }}
+                onClick={() => {
+                  onLogoutAdmin();
+                  setSheetsModalOpen(false);
+                  setDbExportModalOpen(false);
+                  setPatokanModalOpen(false);
+                  setAdminPasswordModalOpen(false);
+                  setMaintenanceModalOpen(false);
+                  setOnlineModalOpen(false);
+                  if (activeDetailTab === 'siswaKm') setActiveDetailTab('sekolah');
+                }}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg transition-colors whitespace-nowrap"
               >
                 <LogOut className="w-3.5 h-3.5" />
-                Keluar Admin
+                {isPresentationMode ? 'Keluar Presentasi' : 'Keluar Admin'}
               </button>
             )}
 
@@ -2240,51 +2379,78 @@ export function DashboardRekapPage({
               Refresh Data
             </button>
 
-            {!isAdmin && maintenance.enabled ? (
-              <button
-                type="button"
-                disabled
-                title="Penginputan operator sedang ditutup sementara (Mode Maintenance)"
-                className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-amber-900 bg-amber-100 border border-amber-300 rounded-xl cursor-not-allowed whitespace-nowrap"
-              >
-                <Lock className="w-4 h-4 shrink-0" />
-                Input Ditutup (Maintenance)
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onOpenForm()}
-                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-xl shadow-xs transition-colors whitespace-nowrap"
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                Input Data Sekolah
-              </button>
-            )}
+            {!isPresentationMode &&
+              (!isAdmin && maintenance.enabled ? (
+                <button
+                  type="button"
+                  disabled
+                  title="Penginputan operator sedang ditutup sementara (Mode Maintenance)"
+                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-amber-900 bg-amber-100 border border-amber-300 rounded-xl cursor-not-allowed whitespace-nowrap"
+                >
+                  <Lock className="w-4 h-4 shrink-0" />
+                  Input Ditutup (Maintenance)
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => onOpenForm()}
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-xl shadow-xs transition-colors whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4 shrink-0" />
+                  Input Data Sekolah
+                </button>
+              ))}
           </div>
         </div>
 
-        {/* Baris 2 (Khusus Admin): Toolbar Pengelolaan yang Rapi */}
+        {/* Baris 2A (Mode Presentasi / Pimpinan): Toolbar Baca Saja yang Bersih & Aman */}
+        {isPresentationMode && (
+          <div className="pt-3.5 border-t border-amber-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2 text-xs text-amber-950">
+              <Eye className="w-4 h-4 text-amber-700 shrink-0 mt-0.5" />
+              <div className="leading-relaxed">
+                <span className="font-bold">Mode Presentasi (Baca Saja)</span> — Seluruh rekap,
+                daftar siswa kurang mampu, operator online, dan export Excel terbuka. Tombol ubah /
+                hapus dinonaktifkan dan sesi otomatis keluar saat tab browser ditutup.
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setDbExportModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Export Database Excel
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnlineModalOpen(true)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                  onlineStats.total > 0
+                    ? 'text-emerald-900 bg-emerald-50 border-emerald-300 hover:bg-emerald-100'
+                    : 'text-[#1F4E78] bg-slate-50 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    onlineStats.total > 0 ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-400'
+                  }`}
+                />
+                <Activity className="w-3.5 h-3.5" />
+                Operator Online ({formatNumber(onlineStats.total)})
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Baris 2B (Khusus Admin Penuh): Toolbar Pengelolaan yang Rapi */}
         {isAdmin && (
           <div className="pt-3.5 border-t border-slate-100 flex flex-col gap-2">
             <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
               Menu Pengelolaan Admin Dinas
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {!isVerifiedAdminGoogle && (
-                <button
-                  type="button"
-                  disabled={googleAuthBusy}
-                  onClick={() => void handleAdminGoogleSignIn()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#163A59] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
-                >
-                  {googleAuthBusy ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                  )}
-                  {authUser?.email ? 'Ganti ke Google Admin' : 'Hubungkan Google Admin'}
-                </button>
-              )}
 
               <button
                 type="button"
@@ -2391,17 +2557,11 @@ export function DashboardRekapPage({
               >
                 <span
                   className={`w-2 h-2 rounded-full ${
-                    onlineStats.total > 0
-                      ? 'bg-emerald-500 animate-pulse'
-                      : isVerifiedAdminGoogle
-                        ? 'bg-emerald-400'
-                        : 'bg-slate-400'
+                    onlineStats.total > 0 ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-400'
                   }`}
                 />
                 <Activity className="w-3.5 h-3.5" />
-                {isVerifiedAdminGoogle
-                  ? `Operator Online (${formatNumber(onlineStats.total)})`
-                  : 'Operator Online'}
+                Operator Online ({formatNumber(onlineStats.total)})
               </button>
 
               <button
@@ -2436,19 +2596,15 @@ export function DashboardRekapPage({
         )}
       </div>
 
-      {/* Panel Pantau Operator Online & Sedang Menginput (Khusus Admin Dinas — Real-Time Otomatis) */}
-      {isAdmin && (
+      {/* Panel Pantau Operator Online & Sedang Menginput (Admin & Mode Presentasi — Tanpa Wajib Google) */}
+      {canViewAdminData && (
         <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
           <div className="px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100">
             <div className="min-w-0 space-y-1">
               <div className="flex items-center gap-2">
                 <span
                   className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                    onlineStats.total > 0
-                      ? 'bg-emerald-500 animate-pulse'
-                      : isVerifiedAdminGoogle
-                        ? 'bg-emerald-400'
-                        : 'bg-slate-300'
+                    onlineStats.total > 0 ? 'bg-emerald-500 animate-pulse' : 'bg-emerald-400'
                   }`}
                 />
                 <h3 className="text-sm font-bold text-[#1F4E78] truncate">
@@ -2459,7 +2615,7 @@ export function DashboardRekapPage({
                 </span>
               </div>
 
-              {isVerifiedAdminGoogle && onlineLastCheckedMs !== null && (
+              {onlineLastCheckedMs !== null && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
                   <span className="inline-flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#0D6EFD]" />
@@ -2490,54 +2646,31 @@ export function DashboardRekapPage({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {!isVerifiedAdminGoogle ? (
-                <button
-                  type="button"
-                  disabled={googleAuthBusy}
-                  onClick={() => void handleAdminGoogleSignIn()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#163A59] disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
-                >
-                  {googleAuthBusy ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <ShieldCheck className="w-3.5 h-3.5" />
-                  )}
-                  Hubungkan Google Admin
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setOnlineModalOpen(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#163A59] rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    <Activity className="w-3.5 h-3.5" />
-                    Lihat Daftar ({formatNumber(onlineStats.total)})
-                  </button>
-                  <button
-                    type="button"
-                    disabled={loadingOnlineOperators}
-                    onClick={() => void onRefreshOnlineOperators()}
-                    title="Segarkan sekarang"
-                    className="inline-flex items-center justify-center p-1.5 text-[#1F4E78] bg-slate-50 border border-slate-200 hover:bg-slate-100 disabled:opacity-60 rounded-lg transition-colors"
-                    aria-label="Segarkan daftar operator online"
-                  >
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${loadingOnlineOperators ? 'animate-spin' : ''}`}
-                    />
-                  </button>
-                </>
-              )}
+              <button
+                type="button"
+                onClick={() => setOnlineModalOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#163A59] rounded-lg transition-colors whitespace-nowrap"
+              >
+                <Activity className="w-3.5 h-3.5" />
+                Lihat Daftar ({formatNumber(onlineStats.total)})
+              </button>
+              <button
+                type="button"
+                disabled={loadingOnlineOperators}
+                onClick={() => void onRefreshOnlineOperators()}
+                title="Segarkan sekarang"
+                className="inline-flex items-center justify-center p-1.5 text-[#1F4E78] bg-slate-50 border border-slate-200 hover:bg-slate-100 disabled:opacity-60 rounded-lg transition-colors"
+                aria-label="Segarkan daftar operator online"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${loadingOnlineOperators ? 'animate-spin' : ''}`}
+                />
+              </button>
             </div>
           </div>
 
           <div className="px-4 sm:px-5 py-3.5 bg-slate-50/40">
-            {!isVerifiedAdminGoogle ? (
-              <p className="text-xs text-slate-600">
-                Hubungkan akun Google Admin ({BOOTSTRAPPED_ADMIN_EMAIL}) untuk memantau operator
-                sekolah yang sedang online dan menginput secara real-time.
-              </p>
-            ) : onlineErrorMsg ? (
+            {onlineErrorMsg ? (
               <p className="text-xs text-red-700">{onlineErrorMsg}</p>
             ) : onlineLastCheckedMs === null ? (
               <p className="text-xs text-slate-500">
@@ -2593,15 +2726,17 @@ export function DashboardRekapPage({
                           </div>
                         </button>
 
-                        <button
-                          type="button"
-                          onClick={() => onChatOperator(op)}
-                          title={`Chat langsung dengan operator ${op.namaSekolah || op.npsn}`}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold shrink-0 transition-colors"
-                        >
-                          <MessageSquare className="w-3 h-3" />
-                          Chat
-                        </button>
+                        {isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => onChatOperator(op)}
+                            title={`Chat langsung dengan operator ${op.namaSekolah || op.npsn}`}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold shrink-0 transition-colors"
+                          >
+                            <MessageSquare className="w-3 h-3" />
+                            Chat
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -2974,6 +3109,12 @@ export function DashboardRekapPage({
                 >
                   Kirim Data{renderKabSortIcon('kirimData')}
                 </th>
+                <th
+                  onClick={() => toggleKabSort('belumKirim')}
+                  className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                >
+                  Belum Kirim{renderKabSortIcon('belumKirim')}
+                </th>
                 <th className="py-2.5 px-2 font-semibold leading-tight">
                   Rincian Satuan Pendidikan
                 </th>
@@ -3050,6 +3191,13 @@ export function DashboardRekapPage({
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums font-bold text-[#0D6EFD]">
                     {formatNumber(r.kirimData)}
                   </td>
+                  <td
+                    className={`py-2.5 px-2 text-right font-mono tabular-nums font-bold ${
+                      r.belumKirim > 0 ? 'text-red-600' : 'text-emerald-600'
+                    }`}
+                  >
+                    {formatNumber(r.belumKirim)}
+                  </td>
                   <td className="py-2.5 px-2 text-[10px] font-mono tabular-nums text-slate-500 whitespace-nowrap">
                     {r.rincianPatokan}
                   </td>
@@ -3093,6 +3241,13 @@ export function DashboardRekapPage({
                 <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
                   {formatNumber(kabGrandTotal.kirimData)}
                 </td>
+                <td
+                  className={`py-2.5 px-2 text-right font-mono tabular-nums ${
+                    kabGrandTotal.belumKirim > 0 ? 'text-red-700' : 'text-emerald-700'
+                  }`}
+                >
+                  {formatNumber(kabGrandTotal.belumKirim)}
+                </td>
                 <td className="py-2.5 px-2 text-slate-400">-</td>
                 <td className="py-2.5 px-2 text-slate-400">-</td>
                 <td className="py-2.5 px-2 text-right font-mono tabular-nums">
@@ -3133,7 +3288,7 @@ export function DashboardRekapPage({
         {/* Baris Tab (Wrap Rapi Tanpa Scrollbar Samping) */}
         <div className="px-3 pt-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center gap-1">
           {detailTabsList
-            .filter((t) => !t.adminOnly || isAdmin)
+            .filter((t) => !t.adminOnly || canViewAdminData)
             .map((t) => (
               <button
                 key={t.id}
@@ -3250,7 +3405,7 @@ export function DashboardRekapPage({
               </>
             )}
 
-            {activeDetailTab === 'siswaKm' && isAdmin && (
+            {activeDetailTab === 'siswaKm' && canViewAdminData && (
               <>
                 <select
                   value={kmKabFilter}
@@ -3306,7 +3461,7 @@ export function DashboardRekapPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {activeDetailTab === 'sekolah' && isAdmin && (
+            {activeDetailTab === 'sekolah' && canViewAdminData && (
               <div className="flex flex-wrap items-center gap-2">
                 <select
                   value={sekolahExportScope}
@@ -3355,7 +3510,7 @@ export function DashboardRekapPage({
                 </button>
               </div>
             )}
-            {activeDetailTab === 'rekapSekolah' && isAdmin && (() => {
+            {activeDetailTab === 'rekapSekolah' && canViewAdminData && (() => {
               const selectedCount = (selectedIds.rekapSekolah || new Set()).size;
               return (
                 <div className="flex flex-wrap items-center gap-2">
@@ -3406,7 +3561,7 @@ export function DashboardRekapPage({
               renderExportToolbar('peralatan', flatPeralatan.length)}
             {activeDetailTab === 'usulan' && renderExportToolbar('usulan', flatUsulan.length)}
             {activeDetailTab === 'ekskul' && renderExportToolbar('ekskul', flatEkskul.length)}
-            {activeDetailTab === 'siswaKm' && isAdmin && (
+            {activeDetailTab === 'siswaKm' && canViewAdminData && (
               <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-mono tabular-nums text-slate-600">
                   Hasil:{' '}
@@ -3452,7 +3607,7 @@ export function DashboardRekapPage({
                     </>
                   )}
                 </div>
-                {isAdmin && (
+                {canViewAdminData && (
                   <>
                     <button
                       type="button"
@@ -3536,7 +3691,7 @@ export function DashboardRekapPage({
                     if (item.kind === 'sudah') {
                       const { rec } = item;
                       const updatedDate = new Date(rec.updatedAt);
-                      const livePresence = isAdmin ? onlineByNpsn.get(rec.npsn) : undefined;
+                      const livePresence = canViewAdminData ? onlineByNpsn.get(rec.npsn) : undefined;
                       return (
                         <tr
                           key={`sudah-${rec.npsn}`}
@@ -3706,7 +3861,7 @@ export function DashboardRekapPage({
                     }
 
                     const m = item.master;
-                    const livePresenceBelum = isAdmin ? onlineByNpsn.get(m.npsn) : undefined;
+                    const livePresenceBelum = canViewAdminData ? onlineByNpsn.get(m.npsn) : undefined;
                     return (
                       <tr key={`belum-${m.npsn}`} className="hover:bg-amber-50/40 transition-colors">
                         <td className="py-2.5 px-3 align-top">
@@ -3826,7 +3981,7 @@ export function DashboardRekapPage({
                 ) : (
                   filteredSudahSekolahTab.map(({ rec }) => {
                     const updatedDate = new Date(rec.updatedAt);
-                    const livePresence = isAdmin ? onlineByNpsn.get(rec.npsn) : undefined;
+                    const livePresence = canViewAdminData ? onlineByNpsn.get(rec.npsn) : undefined;
                     return (
                       <tr
                         key={rec.npsn}
@@ -4112,7 +4267,7 @@ export function DashboardRekapPage({
             <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
                 <tr>
-                  {isAdmin && (
+                  {canViewAdminData && (
                     <th className="py-2.5 px-3 w-10 text-center">
                       <input
                         type="checkbox"
@@ -4198,7 +4353,7 @@ export function DashboardRekapPage({
               <tbody className="divide-y divide-slate-100">
                 {filteredSchoolsTab.length === 0 ? (
                   <tr>
-                    <td colSpan={isAdmin ? 12 : 11} className="py-10 text-center text-slate-500">
+                    <td colSpan={canViewAdminData ? 12 : 11} className="py-10 text-center text-slate-500">
                       Belum ada data sekolah.
                     </td>
                   </tr>
@@ -4209,7 +4364,7 @@ export function DashboardRekapPage({
                       onClick={() => openDetailModal(rec, 'rekapSiswa')}
                       className="hover:bg-sky-50/50 cursor-pointer"
                     >
-                      {isAdmin && (
+                      {canViewAdminData && (
                         <td
                           className="py-2.5 px-3 text-center"
                           onClick={(e) => e.stopPropagation()}
@@ -4261,7 +4416,16 @@ export function DashboardRekapPage({
                         className="py-2.5 px-3 text-right whitespace-nowrap"
                         onClick={(e) => e.stopPropagation()}
                       >
-                        {!isAdmin && maintenance.enabled ? (
+                        {isPresentationMode ? (
+                          <button
+                            type="button"
+                            onClick={() => openDetailModal(rec, 'rekapSiswa')}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#1F4E78] bg-sky-50 border border-sky-200 hover:bg-sky-100 rounded-md"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            Detail
+                          </button>
+                        ) : !isAdmin && maintenance.enabled ? (
                           <span
                             title="Input dan edit ditutup sementara selama Mode Maintenance"
                             className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md cursor-not-allowed"
@@ -4294,7 +4458,7 @@ export function DashboardRekapPage({
             <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
                 <tr>
-                  {isAdmin && (
+                  {canViewAdminData && (
                     <th className="py-2.5 px-3 w-10 text-center">
                       <input
                         type="checkbox"
@@ -4370,7 +4534,7 @@ export function DashboardRekapPage({
               <tbody className="divide-y divide-slate-100">
                 {flatGedung.length === 0 ? (
                   <tr>
-                    <td colSpan={isAdmin ? 10 : 9} className="py-10 text-center text-slate-500">
+                    <td colSpan={canViewAdminData ? 10 : 9} className="py-10 text-center text-slate-500">
                       Belum ada data gedung &amp; ruang yang terisi.
                     </td>
                   </tr>
@@ -4385,7 +4549,7 @@ export function DashboardRekapPage({
                         onClick={() => openDetailModal(row.rec, 'gedung')}
                         className="hover:bg-sky-50/50 cursor-pointer"
                       >
-                        {isAdmin && (
+                        {canViewAdminData && (
                           <td
                             className="py-2 px-3 text-center"
                             onClick={(e) => e.stopPropagation()}
@@ -4463,7 +4627,7 @@ export function DashboardRekapPage({
             <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
                 <tr>
-                  {isAdmin && (
+                  {canViewAdminData && (
                     <th className="py-2.5 px-3 w-10 text-center">
                       <input
                         type="checkbox"
@@ -4533,7 +4697,7 @@ export function DashboardRekapPage({
               <tbody className="divide-y divide-slate-100">
                 {flatPeralatan.length === 0 ? (
                   <tr>
-                    <td colSpan={isAdmin ? 9 : 8} className="py-10 text-center text-slate-500">
+                    <td colSpan={canViewAdminData ? 9 : 8} className="py-10 text-center text-slate-500">
                       Belum ada data peralatan.
                     </td>
                   </tr>
@@ -4544,7 +4708,7 @@ export function DashboardRekapPage({
                       onClick={() => openDetailModal(row.rec, 'peralatan')}
                       className="hover:bg-sky-50/50 cursor-pointer"
                     >
-                      {isAdmin && (
+                      {canViewAdminData && (
                         <td
                           className="py-2 px-3 text-center"
                           onClick={(e) => e.stopPropagation()}
@@ -4598,7 +4762,7 @@ export function DashboardRekapPage({
             <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
                 <tr>
-                  {isAdmin && (
+                  {canViewAdminData && (
                     <th className="py-2.5 px-3 w-10 text-center">
                       <input
                         type="checkbox"
@@ -4656,7 +4820,7 @@ export function DashboardRekapPage({
               <tbody className="divide-y divide-slate-100">
                 {flatUsulan.length === 0 ? (
                   <tr>
-                    <td colSpan={isAdmin ? 7 : 6} className="py-10 text-center text-slate-500">
+                    <td colSpan={canViewAdminData ? 7 : 6} className="py-10 text-center text-slate-500">
                       Belum ada data usulan kebutuhan.
                     </td>
                   </tr>
@@ -4667,7 +4831,7 @@ export function DashboardRekapPage({
                       onClick={() => openDetailModal(row.rec, 'usulan')}
                       className="hover:bg-sky-50/50 cursor-pointer"
                     >
-                      {isAdmin && (
+                      {canViewAdminData && (
                         <td
                           className="py-2 px-3 text-center"
                           onClick={(e) => e.stopPropagation()}
@@ -4721,7 +4885,7 @@ export function DashboardRekapPage({
             <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
                 <tr>
-                  {isAdmin && (
+                  {canViewAdminData && (
                     <th className="py-2.5 px-3 w-10 text-center">
                       <input
                         type="checkbox"
@@ -4785,7 +4949,7 @@ export function DashboardRekapPage({
               <tbody className="divide-y divide-slate-100">
                 {flatEkskul.length === 0 ? (
                   <tr>
-                    <td colSpan={isAdmin ? 8 : 7} className="py-10 text-center text-slate-500">
+                    <td colSpan={canViewAdminData ? 8 : 7} className="py-10 text-center text-slate-500">
                       Belum ada data ekstrakurikuler.
                     </td>
                   </tr>
@@ -4796,7 +4960,7 @@ export function DashboardRekapPage({
                       onClick={() => openDetailModal(row.rec, 'ekskul')}
                       className="hover:bg-sky-50/50 cursor-pointer"
                     >
-                      {isAdmin && (
+                      {canViewAdminData && (
                         <td
                           className="py-2 px-3 text-center"
                           onClick={(e) => e.stopPropagation()}
@@ -4959,8 +5123,8 @@ export function DashboardRekapPage({
           </div>
         )}
 
-        {/* TAB 8: SISWA KURANG MAMPU & JENIS BANTUAN (ADMIN DINAS) */}
-        {activeDetailTab === 'siswaKm' && isAdmin && (
+        {/* TAB 8: SISWA KURANG MAMPU & JENIS BANTUAN (ADMIN DINAS & MODE PRESENTASI) */}
+        {activeDetailTab === 'siswaKm' && canViewAdminData && (
           <div>
             {/* Ringkasan Cepat & Filter 1-Klik per Kategori (Seluruh Siswa = Total Peserta Didik) */}
             <div className="px-5 py-3 bg-[#F4F7FA] border-b border-slate-200 grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-2.5">
@@ -5319,6 +5483,7 @@ export function DashboardRekapPage({
         record={activeDetailRecord}
         initialSubTab={detailInitialTab}
         isAdmin={isAdmin}
+        isPresentationMode={isPresentationMode}
         activeOperatorNpsn={activeOperatorNpsn}
         onClose={() => setDetailSchoolNpsn(null)}
         onEditSchool={(jenjang, npsn) => {
@@ -5464,26 +5629,38 @@ export function DashboardRekapPage({
         }}
       />
 
-      {/* MODAL LOGIN ADMIN (GOOGLE & PIN) */}
+      {/* MODAL LOGIN ADMIN & MODE PRESENTASI (SANDI SERVER + OPSI GOOGLE) */}
       {pinModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl shadow-xl max-w-sm w-full overflow-hidden">
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => {
+            if (!pinBusy && !googleAuthBusy) setPinModalOpen(false);
+          }}
+        >
+          <div
+            className="bg-white border border-slate-200 rounded-xl shadow-xl max-w-md w-full overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="px-5 py-4 bg-[#1F4E78] text-white flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <KeyRound className="w-4 h-4" />
-                <h3 className="text-sm font-bold">Login Mode Admin Dinas</h3>
+                <h3 className="text-sm font-bold">Login Admin &amp; Mode Presentasi</h3>
               </div>
               <button
                 type="button"
+                disabled={pinBusy || googleAuthBusy}
                 onClick={() => setPinModalOpen(false)}
-                className="text-white/80 hover:text-white"
+                className="text-white/80 hover:text-white disabled:opacity-50"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="p-5 space-y-4">
               <p className="text-xs text-slate-600 leading-relaxed">
-                Masuk dengan akun <strong>Google Admin</strong> untuk sinkronisasi Google Sheets, pengelolaan database satuan pendidikan, kelola sandi operator, dan akses daftar siswa kurang mampu.
+                Masuk <strong>tanpa akun Google</strong> menggunakan{' '}
+                <strong>Sandi Admin Penuh</strong> (kelola semua data &amp; operator) atau{' '}
+                <strong>Sandi Presentasi</strong> (baca saja, aman di laptop pimpinan). Sesi
+                otomatis berakhir saat tab ditutup.
               </p>
 
               {pinError && (
@@ -5492,56 +5669,184 @@ export function DashboardRekapPage({
                 </div>
               )}
 
-              <button
-                type="button"
-                disabled={googleAuthBusy}
-                onClick={() => void handleAdminGoogleSignIn()}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#163A59] disabled:opacity-60 rounded-lg shadow-xs transition-colors"
-              >
-                {googleAuthBusy ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <ShieldCheck className="w-4 h-4" />
-                )}
-                {googleAuthBusy ? 'Menghubungkan Akun...' : 'Masuk dengan Google Admin'}
-              </button>
+              {loadingAdminAuthStatus ? (
+                <div className="py-6 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#1F4E78]" />
+                  Memeriksa status sandi server...
+                </div>
+              ) : adminAuthStatus?.requiresInitialSetup ? (
+                <form
+                  onSubmit={(e) => void handleInitialAdminSetupSubmit(e)}
+                  className="space-y-3"
+                >
+                  <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-xs text-[#1F4E78] leading-relaxed">
+                    <strong>Pengaturan Awal Sandi:</strong> Belum ada sandi admin yang diatur di
+                    server. Silakan buat <strong>Sandi Admin Penuh</strong> dan (opsional){' '}
+                    <strong>Sandi Presentasi</strong> sekarang.
+                  </div>
 
-              <div className="relative flex items-center py-1">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Sandi Admin Penuh (Min. 6 Karakter)
+                    </label>
+                    <input
+                      type={showPinInput ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={setupAdminPass}
+                      onChange={(e) => {
+                        setSetupAdminPass(e.target.value);
+                        setPinError(null);
+                      }}
+                      placeholder="Buat sandi admin penuh..."
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD] outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Ulangi Sandi Admin Penuh
+                    </label>
+                    <input
+                      type={showPinInput ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      value={setupAdminConfirm}
+                      onChange={(e) => {
+                        setSetupAdminConfirm(e.target.value);
+                        setPinError(null);
+                      }}
+                      placeholder="Ketik ulang sandi admin penuh..."
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD] outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Sandi Presentasi / Pimpinan — Baca Saja (Opsional)
+                    </label>
+                    <input
+                      type={showPinInput ? 'text' : 'password'}
+                      value={setupPresentationPass}
+                      onChange={(e) => {
+                        setSetupPresentationPass(e.target.value);
+                        setPinError(null);
+                      }}
+                      placeholder="Buat sandi khusus presentasi (berbeda dari admin)..."
+                      className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD] outline-none"
+                    />
+                  </div>
+
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={showPinInput}
+                      onChange={(e) => setShowPinInput(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    Tampilkan sandi
+                  </label>
+
+                  <div className="flex items-center justify-end gap-2 pt-1">
+                    <button
+                      type="button"
+                      disabled={pinBusy}
+                      onClick={() => setPinModalOpen(false)}
+                      className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={pinBusy}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#163A59] disabled:opacity-60 rounded-lg"
+                    >
+                      {pinBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      Simpan &amp; Masuk Admin
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <form onSubmit={(e) => void handleAdminPinSubmit(e)} className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Sandi Admin Penuh / Sandi Presentasi
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showPinInput ? 'text' : 'password'}
+                        required
+                        autoFocus
+                        autoComplete="current-password"
+                        value={pinInput}
+                        onChange={(e) => {
+                          setPinInput(e.target.value);
+                          setPinError(null);
+                        }}
+                        placeholder="Masukkan sandi admin atau sandi presentasi..."
+                        className="w-full pl-3 pr-10 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD] outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPinInput((v) => !v)}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                        aria-label={showPinInput ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
+                      >
+                        {showPinInput ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={pinBusy}
+                      onClick={() => setPinModalOpen(false)}
+                      className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={pinBusy}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#163A59] disabled:opacity-60 rounded-lg"
+                    >
+                      {pinBusy ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <KeyRound className="w-3.5 h-3.5" />
+                      )}
+                      {pinBusy ? 'Memverifikasi...' : 'Masuk dengan Sandi'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="relative flex items-center py-0.5">
                 <div className="flex-grow border-t border-slate-200" />
-                <span className="px-2.5 text-[11px] text-slate-400">atau buka dengan sandi/PIN Admin</span>
+                <span className="px-2.5 text-[11px] text-slate-400">
+                  opsi alternatif (untuk Sync Google Sheets)
+                </span>
                 <div className="flex-grow border-t border-slate-200" />
               </div>
 
-              <form onSubmit={handleAdminPinSubmit} className="space-y-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Sandi / PIN Admin
-                  </label>
-                  <input
-                    type="password"
-                    value={pinInput}
-                    onChange={(e) => setPinInput(e.target.value)}
-                    placeholder="Masukkan sandi / PIN Admin..."
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD] outline-none"
-                  />
-                </div>
-
-                <div className="flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setPinModalOpen(false)}
-                    className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg"
-                  >
-                    Batal
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-lg"
-                  >
-                    Masuk Admin
-                  </button>
-                </div>
-              </form>
+              <button
+                type="button"
+                disabled={googleAuthBusy || pinBusy}
+                onClick={() => void handleAdminGoogleSignIn()}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-[#1F4E78] bg-slate-100 hover:bg-slate-200 disabled:opacity-60 rounded-lg transition-colors"
+              >
+                {googleAuthBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                )}
+                {googleAuthBusy ? 'Menghubungkan Akun...' : 'Masuk dengan Google Admin'}
+              </button>
             </div>
           </div>
         </div>
@@ -5672,11 +5977,10 @@ export function DashboardRekapPage({
                 </div>
               </div>
 
-              {!isVerifiedAdminGoogle && (
+              {!hasFullServerAdminAuth && (
                 <div className="p-3 rounded-lg bg-sky-50 border border-sky-200 text-[11px] text-[#1F4E78]">
-                  Saat klik <strong>Simpan Pengaturan</strong>, sistem akan memverifikasi akun{' '}
-                  <strong>Google Admin ({BOOTSTRAPPED_ADMIN_EMAIL})</strong> terlebih dahulu agar
-                  perubahan tersimpan aman di database cloud.
+                  Saat klik <strong>Simpan Pengaturan</strong>, sistem akan memverifikasi sesi Admin
+                  terlebih dahulu agar perubahan tersimpan aman di database cloud.
                 </div>
               )}
 
@@ -5941,11 +6245,10 @@ export function DashboardRekapPage({
                   </div>
                 )}
 
-              {!isVerifiedAdminGoogle && (
+              {!hasFullServerAdminAuth && (
                 <div className="p-3 rounded-lg bg-sky-50 border border-sky-200 text-[11px] text-[#1F4E78]">
-                  Saat klik <strong>Simpan Pengumuman</strong>, sistem akan memverifikasi akun{' '}
-                  <strong>Google Admin ({BOOTSTRAPPED_ADMIN_EMAIL})</strong> terlebih dahulu agar
-                  perubahan tersimpan aman di database cloud.
+                  Saat klik <strong>Simpan Pengumuman</strong>, sistem akan memverifikasi sesi Admin
+                  terlebih dahulu agar perubahan tersimpan aman di database cloud.
                 </div>
               )}
 
@@ -5976,8 +6279,8 @@ export function DashboardRekapPage({
         </div>
       )}
 
-      {/* Modal Pantau Operator Online & Sedang Menginput (Khusus Admin Dinas — On-Demand) */}
-      {isAdmin && (
+      {/* Modal Pantau Operator Online & Sedang Menginput (Admin & Mode Presentasi — Tanpa Wajib Google) */}
+      {canViewAdminData && (
         <OnlineOperatorsModal
           open={onlineModalOpen}
           onClose={() => setOnlineModalOpen(false)}
@@ -5986,28 +6289,26 @@ export function DashboardRekapPage({
           lastCheckedMs={onlineLastCheckedMs}
           errorMsg={onlineErrorMsg}
           onRefresh={() => void onRefreshOnlineOperators()}
-          isAdmin={true}
-          isVerifiedAdminGoogle={isVerifiedAdminGoogle}
-          googleAuthBusy={googleAuthBusy}
-          onConnectGoogleAdmin={() => void handleAdminGoogleSignIn()}
-          onOpenSchoolForm={(jenjang, npsn) => onOpenForm(jenjang, npsn)}
+          isAdmin={isAdmin}
+          isPresentationMode={isPresentationMode}
+          onOpenSchoolForm={isAdmin ? (jenjang, npsn) => onOpenForm(jenjang, npsn) : undefined}
           onOpenSchoolDetail={(npsn) => {
             const found = schoolByNpsn.get(npsn);
             if (found) openDetailModal(found, 'identitas');
           }}
-          onChatOperator={onChatOperator}
+          onChatOperator={isAdmin ? onChatOperator : undefined}
           savedSchoolNpsns={savedSchoolNpsns}
         />
       )}
 
-      {/* Modal Export Seluruh Database ke Excel Multi-Sheet (.xlsx) */}
-      {isAdmin && (
+      {/* Modal Export Seluruh Database ke Excel Multi-Sheet (.xlsx) — Admin & Mode Presentasi */}
+      {canViewAdminData && (
         <DatabaseExportModal
           open={dbExportModalOpen}
           onClose={() => setDbExportModalOpen(false)}
           schools={schools}
           masterSchools={masterSchools}
-          isVerifiedAdminGoogle={isVerifiedAdminGoogle}
+          canExportDatabase={canViewAdminData}
           googleAuthBusy={googleAuthBusy}
           onConnectGoogleAdmin={async () => {
             await handleAdminGoogleSignIn();

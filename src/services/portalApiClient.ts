@@ -68,6 +68,68 @@ export function clearOperatorAuthToken(): void {
   }
 }
 
+export type ClientAdminRole = 'admin' | 'viewer';
+
+interface ParsedAdminTokenPayload {
+  role: ClientAdminRole;
+  exp: number;
+  label?: string;
+}
+
+function parseAdminTokenPayload(token: string | null): ParsedAdminTokenPayload | null {
+  if (!token || !token.startsWith('adm.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+    const parsed = JSON.parse(atob(padded)) as { role?: string; exp?: number; label?: string };
+    if (parsed.role !== 'admin' && parsed.role !== 'viewer') return null;
+    if (typeof parsed.exp !== 'number' || parsed.exp <= Date.now()) return null;
+    return {
+      role: parsed.role,
+      exp: parsed.exp,
+      label: typeof parsed.label === 'string' ? parsed.label : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+// Token sesi Admin / Presentasi disimpan HANYA di memori JS (tidak pernah di localStorage/sessionStorage)
+// agar otomatis logout saat tab ditutup (aman untuk presentasi di perangkat pimpinan).
+let inMemoryAdminToken: string | null = null;
+
+export function setAdminAuthToken(token: string | null): void {
+  const clean = token && token.trim() ? token.trim() : null;
+  if (clean && parseAdminTokenPayload(clean)) {
+    inMemoryAdminToken = clean;
+  } else {
+    inMemoryAdminToken = null;
+  }
+}
+
+export function getAdminAuthToken(): string | null {
+  if (inMemoryAdminToken && parseAdminTokenPayload(inMemoryAdminToken)) {
+    return inMemoryAdminToken;
+  }
+  inMemoryAdminToken = null;
+  return null;
+}
+
+export function getAdminTokenRole(): ClientAdminRole | null {
+  const payload = parseAdminTokenPayload(inMemoryAdminToken);
+  if (!payload) {
+    inMemoryAdminToken = null;
+    return null;
+  }
+  return payload.role;
+}
+
+export function clearAdminAuthToken(): void {
+  inMemoryAdminToken = null;
+}
+
 export class PortalApiError extends Error {
   status: number;
   code?: string;
@@ -95,6 +157,11 @@ export async function apiFetch<T>(
     headers['Content-Type'] = 'application/json';
   }
 
+  const activeAdminToken = getAdminAuthToken();
+  if (activeAdminToken) {
+    headers['X-Admin-Token'] = activeAdminToken;
+  }
+
   try {
     await auth.authStateReady();
   } catch {
@@ -109,13 +176,17 @@ export async function apiFetch<T>(
         headers['Authorization'] = `Bearer ${idToken}`;
       }
     } catch {
-      if (options.requireFirebaseAuth) {
+      if (options.requireFirebaseAuth && !activeAdminToken) {
         throw new PortalApiError(
-          'Sesi akun Google gagal diverifikasi. Silakan login ulang dengan Google.',
+          'Sesi akun Google gagal diverifikasi. Silakan login ulang dengan Google atau Sandi Admin.',
           401
         );
       }
     }
+  }
+
+  if (!headers['Authorization'] && activeAdminToken) {
+    headers['Authorization'] = `Bearer ${activeAdminToken}`;
   }
 
   const activeOpToken = getOperatorAuthToken();

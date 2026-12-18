@@ -3,10 +3,13 @@ import type pg from 'pg';
 import * as XLSX from 'xlsx';
 import {
   ADMIN_EMAIL,
+  createAdminToken,
   createOperatorToken,
   hashPasswordScrypt,
   resolveRequestAuth,
   verifyPasswordHash,
+  verifyPlaintextTimingSafe,
+  type AdminSessionRole,
 } from './auth.ts';
 import {
   DbNotConfiguredError,
@@ -177,11 +180,16 @@ function sanitizeRekap(raw: Partial<RekapSiswaSummary> | undefined): RekapSiswaS
   const siswaL = clampInt((raw as { siswaL?: number; lakiLaki?: number })?.siswaL ?? (raw as { lakiLaki?: number })?.lakiLaki, 0, 50_000);
   const siswaP = clampInt((raw as { siswaP?: number; perempuan?: number })?.siswaP ?? (raw as { perempuan?: number })?.perempuan, 0, 50_000);
   const totalSiswa = clampInt(Math.max(Number(raw?.totalSiswa) || 0, totalKurangMampu), 0, 50_000);
+  const siswaMampu = Math.max(0, totalSiswa - totalKurangMampu);
+  const mampuBantuan = clampInt(raw?.mampuBantuan, 0, siswaMampu);
+  const mampuTidak = Math.max(0, siswaMampu - mampuBantuan);
   return {
     totalSiswa,
     siswaL,
     siswaP,
-    siswaMampu: Math.max(0, totalSiswa - totalKurangMampu),
+    siswaMampu,
+    mampuBantuan,
+    mampuTidak,
     kurangMampuPip: pip,
     kurangMampuKip: kip,
     kurangMampuBelum: belum,
@@ -557,6 +565,433 @@ portalApiRouter.get('/health', (_req: Request, res: Response) => {
 });
 
 // =============================================================================
+// ADMIN & PRESENTATION PASSWORD AUTH (TANPA AKUN GOOGLE)
+// =============================================================================
+
+const ADMIN_CREDENTIALS_SETTING_KEY = 'admin_credentials_v1';
+const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const ADMIN_LOGIN_MAX_ATTEMPTS = 10;
+
+interface StoredAdminCredentials {
+  adminHash?: string;
+  presentationHash?: string;
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+const adminLoginAttempts = new Map<string, { count: number; resetAt: number }>();
+
+function getClientRateKey(req: Request): string {
+  const xff = req.headers['x-forwarded-for'];
+  const raw = Array.isArray(xff) ? xff[0] : typeof xff === 'string' ? xff.split(',')[0] : req.ip;
+  return (raw || 'unknown').trim().slice(0, 64);
+}
+
+function checkAdminLoginRateLimit(key: string): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const entry = adminLoginAttempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    return { allowed: true, retryAfterSec: 0 };
+  }
+  if (entry.count >= ADMIN_LOGIN_MAX_ATTEMPTS) {
+    return { allowed: false, retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function recordAdminLoginFailure(key: string): void {
+  const now = Date.now();
+  const entry = adminLoginAttempts.get(key);
+  if (!entry || entry.resetAt <= now) {
+    adminLoginAttempts.set(key, { count: 1, resetAt: now + ADMIN_LOGIN_WINDOW_MS });
+  } else {
+    entry.count += 1;
+  }
+}
+
+function clearAdminLoginFailures(key: string): void {
+  adminLoginAttempts.delete(key);
+}
+
+async function loadStoredAdminCredentials(
+  queryable: Pick<pg.Pool, 'query'>
+): Promise<StoredAdminCredentials> {
+  const res = await queryable.query(
+    'SELECT value FROM portal_settings WHERE key = $1',
+    [ADMIN_CREDENTIALS_SETTING_KEY]
+  );
+  if (res.rows.length === 0 || !res.rows[0]?.value || typeof res.rows[0].value !== 'object') {
+    return {};
+  }
+  const val = res.rows[0].value as Record<string, unknown>;
+  return {
+    adminHash: typeof val.adminHash === 'string' && val.adminHash.trim() ? val.adminHash.trim() : undefined,
+    presentationHash:
+      typeof val.presentationHash === 'string' && val.presentationHash.trim()
+        ? val.presentationHash.trim()
+        : undefined,
+    updatedAt: typeof val.updatedAt === 'string' ? val.updatedAt : undefined,
+    updatedBy: typeof val.updatedBy === 'string' ? val.updatedBy : undefined,
+  };
+}
+
+function getEnvAdminPassword(): string {
+  return (process.env.ADMIN_PASSWORD || '').trim();
+}
+
+function getEnvPresentationPassword(): string {
+  return (process.env.PRESENTATION_PASSWORD || '').trim();
+}
+
+portalApiRouter.get('/admin/auth/status', async (req: Request, res: Response) => {
+  try {
+    const authCtx = await resolveRequestAuth(req);
+    const envAdmin = getEnvAdminPassword();
+    const envPres = getEnvPresentationPassword();
+    let stored: StoredAdminCredentials = {};
+    if (isDatabaseConfigured()) {
+      const pool = await ensureDatabaseSchema();
+      stored = await loadStoredAdminCredentials(pool);
+    }
+    const adminPasswordConfigured = Boolean(envAdmin || stored.adminHash);
+    const presentationPasswordConfigured = Boolean(envPres || stored.presentationHash);
+
+    res.json({
+      ok: true,
+      adminPasswordConfigured,
+      presentationPasswordConfigured,
+      requiresInitialSetup: !adminPasswordConfigured,
+      envManagedAdmin: Boolean(envAdmin),
+      envManagedPresentation: Boolean(envPres),
+      updatedAt: stored.updatedAt || null,
+      session: authCtx.adminRole
+        ? {
+            role: authCtx.adminRole,
+            label: authCtx.actorName,
+            source: authCtx.firebaseUser?.isAdmin ? 'google' : 'password',
+          }
+        : null,
+    });
+  } catch (err) {
+    handleApiError(res, err, 'Gagal memuat status autentikasi Admin.');
+  }
+});
+
+// Pengaturan awal satu kali (first-run bootstrap) jika ADMIN_PASSWORD belum disetel di .env maupun DB
+portalApiRouter.post('/admin/auth/setup', async (req: Request, res: Response) => {
+  try {
+    if (getEnvAdminPassword()) {
+      res.status(409).json({
+        ok: false,
+        error: 'Sandi Admin sudah dikelola melalui environment server. Silakan langsung login.',
+      });
+      return;
+    }
+
+    const adminPassword =
+      typeof req.body?.adminPassword === 'string' ? req.body.adminPassword.trim() : '';
+    const presentationPassword =
+      typeof req.body?.presentationPassword === 'string'
+        ? req.body.presentationPassword.trim()
+        : '';
+
+    if (adminPassword.length < 6) {
+      res.status(400).json({
+        ok: false,
+        error: 'Sandi Admin Penuh minimal 6 karakter.',
+      });
+      return;
+    }
+    if (presentationPassword && presentationPassword.length < 6) {
+      res.status(400).json({
+        ok: false,
+        error: 'Sandi Presentasi (Baca Saja) minimal 6 karakter.',
+      });
+      return;
+    }
+    if (presentationPassword && adminPassword === presentationPassword) {
+      res.status(400).json({
+        ok: false,
+        error: 'Sandi Presentasi harus berbeda dengan Sandi Admin Penuh.',
+      });
+      return;
+    }
+
+    const adminHash = hashPasswordScrypt(adminPassword);
+    const presentationHash = presentationPassword ? hashPasswordScrypt(presentationPassword) : undefined;
+    const nowIso = new Date().toISOString();
+
+    const claimed = await withTransaction(async (client) => {
+      await client.query('SELECT pg_advisory_xact_lock(84291042)');
+      const existing = await loadStoredAdminCredentials(client);
+      if (existing.adminHash) {
+        return false;
+      }
+      const nextPayload: StoredAdminCredentials = {
+        adminHash,
+        ...(presentationHash ? { presentationHash } : {}),
+        updatedAt: nowIso,
+        updatedBy: 'initial_setup',
+      };
+      await client.query(
+        `INSERT INTO portal_settings (key, value, updated_by, updated_at)
+         VALUES ($1, $2::jsonb, $3, NOW())
+         ON CONFLICT (key) DO UPDATE SET
+           value = EXCLUDED.value,
+           updated_by = EXCLUDED.updated_by,
+           updated_at = NOW()`,
+        [ADMIN_CREDENTIALS_SETTING_KEY, JSON.stringify(nextPayload), 'initial_setup']
+      );
+      return true;
+    });
+
+    if (!claimed) {
+      res.status(409).json({
+        ok: false,
+        error: 'Sandi Admin sudah diatur sebelumnya. Silakan masuk menggunakan sandi yang berlaku.',
+      });
+      return;
+    }
+
+    const token = createAdminToken('admin', 'Admin Dinas');
+    res.json({
+      ok: true,
+      role: 'admin' as AdminSessionRole,
+      label: 'Admin Dinas',
+      token,
+      message: presentationHash
+        ? 'Sandi Admin Penuh & Sandi Presentasi berhasil diatur.'
+        : 'Sandi Admin Penuh berhasil diatur.',
+    });
+  } catch (err) {
+    handleApiError(res, err, 'Gagal menyimpan pengaturan awal Sandi Admin.');
+  }
+});
+
+portalApiRouter.post('/admin/auth/login', async (req: Request, res: Response) => {
+  try {
+    const rateKey = getClientRateKey(req);
+    const limit = checkAdminLoginRateLimit(rateKey);
+    if (!limit.allowed) {
+      res.status(429).json({
+        ok: false,
+        error: `Terlalu banyak percobaan login gagal. Coba lagi dalam ${Math.ceil(limit.retryAfterSec / 60)} menit.`,
+      });
+      return;
+    }
+
+    const password = typeof req.body?.password === 'string' ? req.body.password.trim() : '';
+    const requestedMode =
+      req.body?.mode === 'admin' || req.body?.mode === 'viewer'
+        ? (req.body.mode as AdminSessionRole)
+        : null;
+
+    if (!password) {
+      res.status(400).json({ ok: false, error: 'Masukkan sandi terlebih dahulu.' });
+      return;
+    }
+
+    const envAdmin = getEnvAdminPassword();
+    const envPres = getEnvPresentationPassword();
+    const pool = await ensureDatabaseSchema();
+    const stored = await loadStoredAdminCredentials(pool);
+
+    const hasAdminCred = Boolean(envAdmin || stored.adminHash);
+    const hasPresCred = Boolean(envPres || stored.presentationHash);
+
+    if (!hasAdminCred && !hasPresCred) {
+      res.status(400).json({
+        ok: false,
+        code: 'SETUP_REQUIRED',
+        error: 'Sandi Admin belum diatur. Silakan buat Sandi Admin terlebih dahulu.',
+      });
+      return;
+    }
+
+    const matchesAdmin = envAdmin
+      ? verifyPlaintextTimingSafe(password, envAdmin)
+      : stored.adminHash
+        ? verifyPasswordHash(password, stored.adminHash)
+        : false;
+
+    const matchesPresentation = envPres
+      ? verifyPlaintextTimingSafe(password, envPres)
+      : stored.presentationHash
+        ? verifyPasswordHash(password, stored.presentationHash)
+        : false;
+
+    let resolvedRole: AdminSessionRole | null = null;
+    if (requestedMode === 'admin') {
+      if (matchesAdmin) resolvedRole = 'admin';
+    } else if (requestedMode === 'viewer') {
+      if (matchesPresentation) resolvedRole = 'viewer';
+    } else {
+      if (matchesAdmin) resolvedRole = 'admin';
+      else if (matchesPresentation) resolvedRole = 'viewer';
+    }
+
+    if (!resolvedRole) {
+      recordAdminLoginFailure(rateKey);
+      res.status(401).json({
+        ok: false,
+        error:
+          requestedMode === 'viewer'
+            ? hasPresCred
+              ? 'Sandi Presentasi tidak sesuai.'
+              : 'Sandi Presentasi (Baca Saja) belum diatur oleh Admin.'
+            : 'Sandi tidak sesuai. Periksa kembali sandi yang Anda masukkan.',
+      });
+      return;
+    }
+
+    clearAdminLoginFailures(rateKey);
+    const label = resolvedRole === 'admin' ? 'Admin Dinas' : 'Mode Presentasi';
+    const token = createAdminToken(resolvedRole, label);
+
+    res.json({
+      ok: true,
+      role: resolvedRole,
+      label,
+      token,
+      message:
+        resolvedRole === 'admin'
+          ? 'Berhasil masuk sebagai Admin Dinas (Akses Penuh).'
+          : 'Berhasil masuk Mode Presentasi / Pimpinan (Baca Saja).',
+    });
+  } catch (err) {
+    handleApiError(res, err, 'Gagal memverifikasi sandi Admin.');
+  }
+});
+
+// Ubah / Atur Sandi Admin Penuh & Sandi Presentasi (Khusus Admin Penuh)
+portalApiRouter.post('/admin/auth/credentials', async (req: Request, res: Response) => {
+  try {
+    const authCtx = await resolveRequestAuth(req);
+    if (!authCtx.isAdmin) {
+      res.status(403).json({
+        ok: false,
+        error: 'Hanya Admin Penuh yang dapat mengubah Sandi Admin atau Sandi Presentasi.',
+      });
+      return;
+    }
+
+    const nextAdminPass =
+      typeof req.body?.adminPassword === 'string' ? req.body.adminPassword.trim() : '';
+    const nextPresPass =
+      typeof req.body?.presentationPassword === 'string'
+        ? req.body.presentationPassword.trim()
+        : '';
+    const clearPresentation = Boolean(req.body?.clearPresentation);
+
+    if (!nextAdminPass && !nextPresPass && !clearPresentation) {
+      res.status(400).json({
+        ok: false,
+        error: 'Isi minimal satu sandi baru (Sandi Admin Penuh atau Sandi Presentasi).',
+      });
+      return;
+    }
+
+    if (nextAdminPass && getEnvAdminPassword()) {
+      res.status(400).json({
+        ok: false,
+        error: 'Sandi Admin sedang dikunci oleh environment server (ADMIN_PASSWORD). Ubah dari konfigurasi .env server.',
+      });
+      return;
+    }
+    if ((nextPresPass || clearPresentation) && getEnvPresentationPassword()) {
+      res.status(400).json({
+        ok: false,
+        error: 'Sandi Presentasi sedang dikunci oleh environment server (PRESENTATION_PASSWORD). Ubah dari konfigurasi .env server.',
+      });
+      return;
+    }
+
+    if (nextAdminPass && nextAdminPass.length < 6) {
+      res.status(400).json({ ok: false, error: 'Sandi Admin Penuh minimal 6 karakter.' });
+      return;
+    }
+    if (nextPresPass && nextPresPass.length < 6) {
+      res.status(400).json({ ok: false, error: 'Sandi Presentasi minimal 6 karakter.' });
+      return;
+    }
+    if (nextAdminPass && nextPresPass && nextAdminPass === nextPresPass) {
+      res.status(400).json({
+        ok: false,
+        error: 'Sandi Presentasi harus berbeda dengan Sandi Admin Penuh.',
+      });
+      return;
+    }
+
+    const pool = await ensureDatabaseSchema();
+    const existing = await loadStoredAdminCredentials(pool);
+
+    // Pastikan sandi presentasi baru tidak sama dengan sandi admin yang aktif, dan sebaliknya
+    if (nextPresPass) {
+      const envAdmin = getEnvAdminPassword();
+      const sameAsAdmin = envAdmin
+        ? verifyPlaintextTimingSafe(nextPresPass, envAdmin)
+        : !nextAdminPass && existing.adminHash
+          ? verifyPasswordHash(nextPresPass, existing.adminHash)
+          : false;
+      if (sameAsAdmin) {
+        res.status(400).json({
+          ok: false,
+          error: 'Sandi Presentasi tidak boleh sama dengan Sandi Admin Penuh.',
+        });
+        return;
+      }
+    }
+    if (nextAdminPass && !nextPresPass && !clearPresentation) {
+      const envPres = getEnvPresentationPassword();
+      const sameAsPres = envPres
+        ? verifyPlaintextTimingSafe(nextAdminPass, envPres)
+        : existing.presentationHash
+          ? verifyPasswordHash(nextAdminPass, existing.presentationHash)
+          : false;
+      if (sameAsPres) {
+        res.status(400).json({
+          ok: false,
+          error: 'Sandi Admin Penuh tidak boleh sama dengan Sandi Presentasi yang sedang aktif.',
+        });
+        return;
+      }
+    }
+
+    const nextPayload: StoredAdminCredentials = {
+      adminHash: nextAdminPass ? hashPasswordScrypt(nextAdminPass) : existing.adminHash,
+      presentationHash: clearPresentation
+        ? undefined
+        : nextPresPass
+          ? hashPasswordScrypt(nextPresPass)
+          : existing.presentationHash,
+      updatedAt: new Date().toISOString(),
+      updatedBy: authCtx.actorId,
+    };
+
+    await pool.query(
+      `INSERT INTO portal_settings (key, value, updated_by, updated_at)
+       VALUES ($1, $2::jsonb, $3, NOW())
+       ON CONFLICT (key) DO UPDATE SET
+         value = EXCLUDED.value,
+         updated_by = EXCLUDED.updated_by,
+         updated_at = NOW()`,
+      [ADMIN_CREDENTIALS_SETTING_KEY, JSON.stringify(nextPayload), authCtx.actorId]
+    );
+
+    res.json({
+      ok: true,
+      adminPasswordConfigured: Boolean(getEnvAdminPassword() || nextPayload.adminHash),
+      presentationPasswordConfigured: Boolean(
+        getEnvPresentationPassword() || nextPayload.presentationHash
+      ),
+      message: 'Pengaturan sandi akses Admin & Presentasi berhasil diperbarui.',
+    });
+  } catch (err) {
+    handleApiError(res, err, 'Gagal memperbarui sandi akses Admin.');
+  }
+});
+
+// =============================================================================
 // SCHOOLS (LIST, GET, SAVE, BULK IMPORT, SYNC RECAP, DELETE)
 // =============================================================================
 
@@ -568,15 +1003,43 @@ portalApiRouter.get('/schools', async (_req: Request, res: Response) => {
     }
     const schools = await schoolsListCache.get(async () => {
       const pool = await ensureDatabaseSchema();
-      const result = await pool.query(
-        `SELECT npsn, owner_id, identitas, rekap_siswa, gedung, peralatan, usulan, ekskul,
-                password_enabled, student_count, created_at, updated_at
-         FROM portal_schools
-         ORDER BY (identitas->>'kabupatenKota') ASC, (identitas->>'namaSekolah') ASC`
-      );
-      return result.rows.map((row) =>
-        mapDbRowToPortalRecord(row, { includePrivate: false, siswa: [] })
-      );
+      const [result, mampuAggRes] = await Promise.all([
+        pool.query(
+          `SELECT npsn, owner_id, identitas, rekap_siswa, gedung, peralatan, usulan, ekskul,
+                  password_enabled, student_count, created_at, updated_at
+           FROM portal_schools
+           ORDER BY (identitas->>'kabupatenKota') ASC, (identitas->>'namaSekolah') ASC`
+        ),
+        pool.query(
+          `SELECT
+             npsn,
+             COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan IN ('PIP', 'KIP'))::int AS mampu_bantuan,
+             COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan NOT IN ('PIP', 'KIP'))::int AS mampu_tidak
+           FROM portal_students
+           GROUP BY npsn`
+        ),
+      ]);
+      const mampuByNpsn = new Map<string, { mampuBantuan: number; mampuTidak: number }>();
+      for (const r of mampuAggRes.rows) {
+        mampuByNpsn.set(String(r.npsn), {
+          mampuBantuan: Number(r.mampu_bantuan || 0),
+          mampuTidak: Number(r.mampu_tidak || 0),
+        });
+      }
+      return result.rows.map((row) => {
+        const mapped = mapDbRowToPortalRecord(row, { includePrivate: false, siswa: [] });
+        const agg = mampuByNpsn.get(mapped.npsn);
+        if (agg) {
+          const mampuBantuan = Math.min(mapped.rekapSiswa.siswaMampu, agg.mampuBantuan);
+          const mampuTidak = Math.max(0, mapped.rekapSiswa.siswaMampu - mampuBantuan);
+          mapped.rekapSiswa = {
+            ...mapped.rekapSiswa,
+            mampuBantuan,
+            mampuTidak,
+          };
+        }
+        return mapped;
+      });
     });
     res.json({ ok: true, schools });
   } catch (err) {
@@ -592,7 +1055,7 @@ portalApiRouter.get('/schools/:npsn', async (req: Request, res: Response) => {
   }
   try {
     const authCtx = await resolveRequestAuth(req);
-    const canViewPrivate = authCtx.isAdmin || authCtx.operator?.npsn === npsn;
+    const canViewPrivate = authCtx.isAdminViewer || authCtx.operator?.npsn === npsn;
     const pool = await ensureDatabaseSchema();
     const result = await pool.query('SELECT * FROM portal_schools WHERE npsn = $1', [npsn]);
     if (result.rows.length === 0) {
@@ -618,8 +1081,8 @@ portalApiRouter.get('/schools/:npsn/students', async (req: Request, res: Respons
   }
   try {
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin && authCtx.operator?.npsn !== npsn) {
-      res.status(403).json({ ok: false, error: 'Akses daftar siswa hanya untuk Admin atau Operator sekolah bersangkutan.' });
+    if (!authCtx.isAdminViewer && authCtx.operator?.npsn !== npsn) {
+      res.status(403).json({ ok: false, error: 'Akses daftar siswa hanya untuk Admin, Mode Presentasi, atau Operator sekolah bersangkutan.' });
       return;
     }
     const pool = await ensureDatabaseSchema();
@@ -630,14 +1093,14 @@ portalApiRouter.get('/schools/:npsn/students', async (req: Request, res: Respons
   }
 });
 
-// Query server-side cepat (1 request SQL terindeks + paginasi) untuk Tab Siswa Kurang Mampu & Bantuan (Admin)
+// Query server-side cepat (1 request SQL terindeks + paginasi) untuk Tab Siswa Kurang Mampu & Bantuan (Admin / Presentasi)
 portalApiRouter.get('/students/km-bantuan', async (req: Request, res: Response) => {
   try {
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin) {
+    if (!authCtx.isAdminViewer) {
       res.status(403).json({
         ok: false,
-        error: 'Akses daftar siswa kurang mampu & bantuan khusus Admin Dinas.',
+        error: 'Akses daftar siswa kurang mampu & bantuan khusus Admin Dinas atau Mode Presentasi.',
       });
       return;
     }
@@ -860,8 +1323,8 @@ portalApiRouter.get('/schools/:npsn/private-operator', async (req: Request, res:
   }
   try {
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin && authCtx.operator?.npsn !== npsn) {
-      res.status(403).json({ ok: false, error: 'Akses kontak operator hanya untuk Admin atau pemilik NPSN.' });
+    if (!authCtx.isAdminViewer && authCtx.operator?.npsn !== npsn) {
+      res.status(403).json({ ok: false, error: 'Akses kontak operator hanya untuk Admin, Mode Presentasi, atau pemilik NPSN.' });
       return;
     }
     const pool = await ensureDatabaseSchema();
@@ -997,7 +1460,7 @@ portalApiRouter.put('/schools/:npsn', async (req: Request, res: Response) => {
 
       const ownerId =
         existing?.owner_id ||
-        (authCtx.isAdmin && authCtx.firebaseUser ? authCtx.firebaseUser.uid : `op_${npsn}`);
+        (authCtx.isAdmin ? authCtx.actorId : `op_${npsn}`);
 
       const namaOperator = clampStr(
         body.identitas?.namaOperator ?? existing?.nama_operator,
@@ -1058,7 +1521,7 @@ portalApiRouter.put('/schools/:npsn', async (req: Request, res: Response) => {
         );
         const masterCount = Number(masterCountRes.rows[0]?.cnt || 0);
         const inDefaultMaster = MASTER_SEKOLAH_NORMALIZED.some((m) => m.npsn === npsn);
-        const actorUid = authCtx.firebaseUser?.uid || 'admin';
+        const actorUid = authCtx.actorId;
 
         if (masterCount === 0 && !inDefaultMaster) {
           const seeded = [
@@ -1206,10 +1669,10 @@ portalApiRouter.delete('/schools/:npsn', async (req: Request, res: Response) => 
 portalApiRouter.post('/schools/import', async (req: Request, res: Response) => {
   try {
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin || !authCtx.firebaseUser) {
+    if (!authCtx.isAdmin) {
       res.status(403).json({
         ok: false,
-        error: 'Silakan masuk dengan akun Google Admin terlebih dahulu untuk mengimpor data ke database.',
+        error: 'Silakan masuk sebagai Admin Penuh terlebih dahulu untuk mengimpor data ke database.',
       });
       return;
     }
@@ -1358,7 +1821,7 @@ portalApiRouter.post('/schools/import', async (req: Request, res: Response) => {
         const ownerId =
           typeof prevRow?.owner_id === 'string' && prevRow.owner_id
             ? prevRow.owner_id
-            : authCtx.firebaseUser!.uid;
+            : authCtx.actorId;
 
         const studentCount = preserveExistingStudents
           ? Number(prevRow?.student_count || 0)
@@ -1457,7 +1920,9 @@ portalApiRouter.post('/schools/sync-recaps', async (req: Request, res: Response)
           COUNT(*) FILTER (WHERE jenis_kelamin = 'P')::int AS p_cnt,
           COUNT(*) FILTER (WHERE status_keluarga = 'Kurang Mampu' AND status_bantuan = 'PIP')::int AS pip_cnt,
           COUNT(*) FILTER (WHERE status_keluarga = 'Kurang Mampu' AND status_bantuan = 'KIP')::int AS kip_cnt,
-          COUNT(*) FILTER (WHERE status_keluarga = 'Kurang Mampu' AND status_bantuan = 'Tidak')::int AS belum_cnt
+          COUNT(*) FILTER (WHERE status_keluarga = 'Kurang Mampu' AND status_bantuan = 'Tidak')::int AS belum_cnt,
+          COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan IN ('PIP', 'KIP'))::int AS mampu_bantuan_cnt,
+          COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan NOT IN ('PIP', 'KIP'))::int AS mampu_tidak_cnt
          FROM portal_students
          GROUP BY npsn`
       );
@@ -1480,11 +1945,16 @@ portalApiRouter.post('/schools/sync-recaps', async (req: Request, res: Response)
           const kip = Number(agg.kip_cnt || 0);
           const belum = Number(agg.belum_cnt || 0);
           const totalKm = pip + kip + belum;
+          const siswaMampu = Math.max(0, rowTotal - totalKm);
+          const mampuBantuan = Math.min(siswaMampu, Number(agg.mampu_bantuan_cnt || 0));
+          const mampuTidak = Math.max(0, siswaMampu - mampuBantuan);
           nextRekap = {
             totalSiswa: rowTotal,
             siswaL: Number(agg.l_cnt || 0),
             siswaP: Number(agg.p_cnt || 0),
-            siswaMampu: Math.max(0, rowTotal - totalKm),
+            siswaMampu,
+            mampuBantuan,
+            mampuTidak,
             kurangMampuPip: pip,
             kurangMampuKip: kip,
             kurangMampuBelum: belum,
@@ -1735,10 +2205,10 @@ portalApiRouter.post('/operator-auth/:npsn/reset', async (req: Request, res: Res
 
   try {
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin || !authCtx.firebaseUser) {
+    if (!authCtx.isAdmin) {
       res.status(403).json({
         ok: false,
-        message: 'Silakan hubungkan akun Google Admin terlebih dahulu untuk mereset sandi operator.',
+        message: 'Silakan masuk sebagai Admin Penuh terlebih dahulu untuk mereset sandi operator.',
       });
       return;
     }
@@ -1779,7 +2249,7 @@ portalApiRouter.post('/operator-auth/:npsn/reset', async (req: Request, res: Res
         reset_by_admin = TRUE,
         updated_by_role = 'admin',
         updated_at = NOW()`,
-      [npsn, authCtx.firebaseUser.uid, nextHash]
+      [npsn, authCtx.actorId, nextHash]
     );
 
     res.json({
@@ -1834,10 +2304,10 @@ portalApiRouter.get('/master-schools', async (_req: Request, res: Response) => {
 portalApiRouter.post('/master-schools', async (req: Request, res: Response) => {
   try {
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin || !authCtx.firebaseUser) {
+    if (!authCtx.isAdmin) {
       res.status(403).json({
         ok: false,
-        error: 'Silakan masuk dengan akun Google Admin terlebih dahulu untuk memperbarui Database Satuan Pendidikan.',
+        error: 'Silakan masuk sebagai Admin Penuh terlebih dahulu untuk memperbarui Database Satuan Pendidikan.',
       });
       return;
     }
@@ -1907,7 +2377,7 @@ portalApiRouter.post('/master-schools', async (req: Request, res: Response) => {
           SELECT u.npsn, u.nama, u.jenjang, u.status, u.kab, $6, NOW()
           FROM unnest($1::varchar[], $2::varchar[], $3::varchar[], $4::varchar[], $5::varchar[])
             AS u(npsn, nama, jenjang, status, kab)`,
-          [npsns, names, jenjangs, statuses, kabs, authCtx.firebaseUser!.uid]
+          [npsns, names, jenjangs, statuses, kabs, authCtx.actorId]
         );
       }
 
@@ -1983,10 +2453,10 @@ portalApiRouter.get('/settings/maintenance', async (_req: Request, res: Response
 portalApiRouter.put('/settings/maintenance', async (req: Request, res: Response) => {
   try {
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin || !authCtx.firebaseUser) {
+    if (!authCtx.isAdmin) {
       res.status(403).json({
         ok: false,
-        error: `Silakan hubungkan akun Google Admin (${ADMIN_EMAIL}) terlebih dahulu untuk mengubah status Mode Maintenance.`,
+        error: 'Silakan masuk sebagai Admin Penuh terlebih dahulu untuk mengubah status Mode Maintenance.',
       });
       return;
     }
@@ -2005,7 +2475,7 @@ portalApiRouter.put('/settings/maintenance', async (req: Request, res: Response)
          value = EXCLUDED.value,
          updated_by = EXCLUDED.updated_by,
          updated_at = NOW()`,
-      [JSON.stringify(payload), authCtx.firebaseUser.uid]
+      [JSON.stringify(payload), authCtx.actorId]
     );
 
     const savedConfig = { ...payload, updatedAt: new Date().toISOString() };
@@ -2060,10 +2530,10 @@ portalApiRouter.get('/settings/announcement', async (_req: Request, res: Respons
 portalApiRouter.put('/settings/announcement', async (req: Request, res: Response) => {
   try {
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin || !authCtx.firebaseUser) {
+    if (!authCtx.isAdmin) {
       res.status(403).json({
         ok: false,
-        error: `Silakan hubungkan akun Google Admin (${ADMIN_EMAIL}) terlebih dahulu untuk mengubah pengumuman running text.`,
+        error: 'Silakan masuk sebagai Admin Penuh terlebih dahulu untuk mengubah pengumuman running text.',
       });
       return;
     }
@@ -2101,7 +2571,7 @@ portalApiRouter.put('/settings/announcement', async (req: Request, res: Response
          value = EXCLUDED.value,
          updated_by = EXCLUDED.updated_by,
          updated_at = NOW()`,
-      [JSON.stringify(payload), authCtx.firebaseUser.uid]
+      [JSON.stringify(payload), authCtx.actorId]
     );
 
     const savedConfig = { ...payload, updatedAt: new Date().toISOString() };
@@ -2181,10 +2651,10 @@ portalApiRouter.post('/presence', async (req: Request, res: Response) => {
 portalApiRouter.get('/presence/active', async (req: Request, res: Response) => {
   try {
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin && !authCtx.operator?.npsn) {
+    if (!authCtx.isAdminViewer && !authCtx.operator?.npsn) {
       res.status(403).json({
         ok: false,
-        error: 'Masuk sebagai Admin Dinas atau Operator Sekolah untuk melihat daftar operator online.',
+        error: 'Masuk sebagai Admin Dinas, Mode Presentasi, atau Operator Sekolah untuk melihat daftar operator online.',
       });
       return;
     }
@@ -2214,7 +2684,7 @@ portalApiRouter.get('/presence/active', async (req: Request, res: Response) => {
       },
       { fallbackOnTransientError: [] }
     );
-    const safeItems = authCtx.isAdmin
+    const safeItems = authCtx.isAdminViewer
       ? items
       : items.map((item) => ({
           ...item,
@@ -2234,7 +2704,7 @@ portalApiRouter.post('/presence/admin', async (req: Request, res: Response) => {
       return;
     }
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin || !authCtx.firebaseUser) {
+    if (!authCtx.isAdmin) {
       res.status(403).json({ ok: false });
       return;
     }
@@ -2251,7 +2721,7 @@ portalApiRouter.post('/presence/admin', async (req: Request, res: Response) => {
          value = EXCLUDED.value,
          updated_by = EXCLUDED.updated_by,
          updated_at = NOW()`,
-      [JSON.stringify(payload), authCtx.firebaseUser.uid]
+      [JSON.stringify(payload), authCtx.actorId]
     );
     adminPresenceCache.set(payload);
     res.json({ ok: true, ...payload });
@@ -2491,10 +2961,10 @@ portalApiRouter.post('/chat/operator-message', async (req: Request, res: Respons
 portalApiRouter.post('/chat/admin-reply', async (req: Request, res: Response) => {
   try {
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin || !authCtx.firebaseUser) {
+    if (!authCtx.isAdmin) {
       res.status(403).json({
         ok: false,
-        error: `Hubungkan akun Google Admin (${ADMIN_EMAIL}) terlebih dahulu untuk membalas chat.`,
+        error: 'Masuk sebagai Admin Penuh terlebih dahulu untuk membalas chat.',
       });
       return;
     }
@@ -2506,7 +2976,7 @@ portalApiRouter.post('/chat/admin-reply', async (req: Request, res: Response) =>
       return;
     }
 
-    const adminName = clampStr(authCtx.firebaseUser.name, 120, 'Admin Dinas Pendidikan');
+    const adminName = clampStr(authCtx.actorName, 120, 'Admin Dinas Pendidikan');
     const preview = text.slice(0, 500);
 
     await withTransaction(async (client) => {
@@ -2530,7 +3000,7 @@ portalApiRouter.post('/chat/admin-reply', async (req: Request, res: Response) =>
           thread_id, owner_id, sender_uid, sender_name, sender_role, text, created_at
         )
         VALUES ($1, $1, $2, $3, 'admin', $4, NOW())`,
-        [threadId, authCtx.firebaseUser!.uid, adminName, text]
+        [threadId, authCtx.actorId, adminName, text]
       );
     });
 
@@ -2548,10 +3018,10 @@ portalApiRouter.post('/chat/admin-reply', async (req: Request, res: Response) =>
 portalApiRouter.post('/chat/admin-direct', async (req: Request, res: Response) => {
   try {
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin || !authCtx.firebaseUser) {
+    if (!authCtx.isAdmin) {
       res.status(403).json({
         ok: false,
-        error: `Hubungkan akun Google Admin (${ADMIN_EMAIL}) terlebih dahulu untuk mengirim pesan ke operator.`,
+        error: 'Masuk sebagai Admin Penuh terlebih dahulu untuk mengirim pesan ke operator.',
       });
       return;
     }
@@ -2570,7 +3040,7 @@ portalApiRouter.post('/chat/admin-direct', async (req: Request, res: Response) =
     const threadId = `op_${npsn}`;
     const namaSekolah = clampStr(req.body?.namaSekolah, 200, `Sekolah ${npsn}`);
     const senderName = `Operator ${namaSekolah}`.slice(0, 120);
-    const adminName = clampStr(authCtx.firebaseUser.name, 120, 'Admin Dinas Pendidikan');
+    const adminName = clampStr(authCtx.actorName, 120, 'Admin Dinas Pendidikan');
     const preview = text.slice(0, 500);
 
     await withTransaction(async (client) => {
@@ -2595,7 +3065,7 @@ portalApiRouter.post('/chat/admin-direct', async (req: Request, res: Response) =
           thread_id, owner_id, sender_uid, sender_name, sender_role, text, created_at
         )
         VALUES ($1, $1, $2, $3, 'admin', $4, NOW())`,
-        [threadId, authCtx.firebaseUser!.uid, adminName, text]
+        [threadId, authCtx.actorId, adminName, text]
       );
     });
 
@@ -2704,10 +3174,10 @@ portalApiRouter.get('/chat/broadcast-history', async (req: Request, res: Respons
 portalApiRouter.post('/chat/admin-broadcast', async (req: Request, res: Response) => {
   try {
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin || !authCtx.firebaseUser) {
+    if (!authCtx.isAdmin) {
       res.status(403).json({
         ok: false,
-        error: `Hubungkan akun Google Admin (${ADMIN_EMAIL}) terlebih dahulu untuk mengirim pesan broadcast.`,
+        error: 'Masuk sebagai Admin Penuh terlebih dahulu untuk mengirim pesan broadcast.',
       });
       return;
     }
@@ -2726,7 +3196,7 @@ portalApiRouter.post('/chat/admin-broadcast', async (req: Request, res: Response
     const jenjangFilter = clampStr(req.body?.jenjang, 16, 'Semua');
     const kabFilter = clampStr(req.body?.kabupatenKota, 80, 'Semua');
 
-    const adminName = clampStr(authCtx.firebaseUser.name, 120, 'Admin Dinas Pendidikan');
+    const adminName = clampStr(authCtx.actorName, 120, 'Admin Dinas Pendidikan');
     const formattedText = `[BROADCAST ADMIN]\n${rawText}`.slice(0, 1000);
     const preview = `[Broadcast] ${rawText}`.slice(0, 500);
 
@@ -2845,7 +3315,7 @@ portalApiRouter.post('/chat/admin-broadcast', async (req: Request, res: Response
         )
         SELECT u.tid, u.tid, $2, $3, 'admin', $4, NOW()
         FROM unnest($1::varchar[]) AS u(tid)`,
-        [threadIds, authCtx.firebaseUser!.uid, adminName, formattedText]
+        [threadIds, authCtx.actorId, adminName, formattedText]
       );
 
       // 7. Simpan log riwayat broadcast (maksimal 20 terakhir)
@@ -2877,7 +3347,7 @@ portalApiRouter.post('/chat/admin-broadcast', async (req: Request, res: Response
            value = EXCLUDED.value,
            updated_by = EXCLUDED.updated_by,
            updated_at = NOW()`,
-        [JSON.stringify(nextHistory), authCtx.firebaseUser!.uid]
+        [JSON.stringify(nextHistory), authCtx.actorId]
       );
 
       return { sentCount: recipients.length, broadcastId, sentAt };
@@ -2908,10 +3378,10 @@ function applySheetCols(ws: XLSX.WorkSheet, widths: number[]): void {
 portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response) => {
   try {
     const authCtx = await resolveRequestAuth(req);
-    if (!authCtx.isAdmin) {
+    if (!authCtx.isAdminViewer) {
       res.status(403).json({
         ok: false,
-        error: `Akses export seluruh database hanya untuk Admin Dinas (${ADMIN_EMAIL}).`,
+        error: 'Akses export seluruh database hanya untuk Admin Dinas atau Mode Presentasi.',
       });
       return;
     }

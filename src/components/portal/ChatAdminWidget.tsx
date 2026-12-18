@@ -16,7 +16,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { BOOTSTRAPPED_ADMIN_EMAIL, isVerifiedAdminGoogleUser } from '../../firebase';
+import { BOOTSTRAPPED_ADMIN_EMAIL } from '../../firebase';
 import {
   Jenjang,
   JENJANG_LIST,
@@ -57,6 +57,7 @@ interface ChatAdminWidgetProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   isAdmin: boolean;
+  isPresentationMode?: boolean;
   authUser: User | null;
   onSignInGoogle: () => Promise<User | null>;
   masterSchools: NormalizedMasterSchool[];
@@ -221,6 +222,7 @@ export function ChatAdminWidget({
   open,
   onOpenChange,
   isAdmin,
+  isPresentationMode = false,
   authUser,
   onSignInGoogle,
   masterSchools,
@@ -285,7 +287,7 @@ export function ChatAdminWidget({
   const openRef = useRef(open);
   openRef.current = open;
 
-  const isVerifiedAdminGoogle = isVerifiedAdminGoogleUser(authUser);
+  const hasAdminChatAccess = isAdmin;
 
   const onlineNpsnSet = useMemo(() => new Set(onlineNpsns), [onlineNpsns]);
   const reportedNpsnSet = useMemo(() => new Set(reportedNpsns), [reportedNpsns]);
@@ -308,7 +310,7 @@ export function ChatAdminWidget({
 
   // Muat riwayat broadcast ketika panel broadcast dibuka
   useEffect(() => {
-    if (!open || !isAdmin || !isVerifiedAdminGoogle || !showBroadcastComposer) return;
+    if (!open || !hasAdminChatAccess || !showBroadcastComposer) return;
     let cancelled = false;
     setLoadingBroadcastHistory(true);
     void fetchAdminBroadcastHistory()
@@ -321,7 +323,7 @@ export function ChatAdminWidget({
     return () => {
       cancelled = true;
     };
-  }, [open, isAdmin, isVerifiedAdminGoogle, showBroadcastComposer]);
+  }, [open, hasAdminChatAccess, showBroadcastComposer]);
 
   const broadcastRecipientEstimate = useMemo(() => {
     return masterSchools.filter((m) => {
@@ -463,7 +465,7 @@ export function ChatAdminWidget({
 
   // Pantau daftar utas Admin di latar belakang (PostgreSQL tanpa kuota harian) agar titik merah notifikasi selalu akurat
   useEffect(() => {
-    if (!isAdmin || !isVerifiedAdminGoogle) {
+    if (!hasAdminChatAccess) {
       setAdminThreads([]);
       setSelectedThreadId(null);
       setLoadingAdminThreads(false);
@@ -491,7 +493,7 @@ export function ChatAdminWidget({
     return () => {
       unsub();
     };
-  }, [isAdmin, isVerifiedAdminGoogle]);
+  }, [hasAdminChatAccess]);
 
   // Jika Admin mengklik tombol "Chat" pada operator yang sedang online, langsung buka utas op_<npsn> tersebut
   const effectiveTargetOperator = targetOperator || pickedDirectTarget;
@@ -502,12 +504,12 @@ export function ChatAdminWidget({
   );
 
   useEffect(() => {
-    if (!open || !isAdmin || !isVerifiedAdminGoogle || !targetOperatorThreadId) return;
+    if (!open || !hasAdminChatAccess || !targetOperatorThreadId) return;
     setSelectedThreadId(targetOperatorThreadId);
     setShowSchoolPicker(false);
     setShowBroadcastComposer(false);
     setErrorMsg(null);
-  }, [open, isAdmin, isVerifiedAdminGoogle, targetOperatorThreadId]);
+  }, [open, hasAdminChatAccess, targetOperatorThreadId]);
 
   const selectedAdminThread = useMemo(
     () => adminThreads.find((t) => t.threadId === selectedThreadId) || null,
@@ -566,7 +568,7 @@ export function ChatAdminWidget({
 
   // Real-time listener pesan utas terpilih untuk Admin
   useEffect(() => {
-    if (!open || !isAdmin || !isVerifiedAdminGoogle || !selectedThreadId) {
+    if (!open || !hasAdminChatAccess || !selectedThreadId) {
       setAdminMessages([]);
       return;
     }
@@ -587,11 +589,11 @@ export function ChatAdminWidget({
     return () => {
       unsub();
     };
-  }, [open, isAdmin, isVerifiedAdminGoogle, selectedThreadId]);
+  }, [open, hasAdminChatAccess, selectedThreadId]);
 
   // Tandai sudah dibaca oleh Admin ketika memilih thread yang memiliki pesan belum dibaca
   useEffect(() => {
-    if (!open || !isAdmin || !isVerifiedAdminGoogle || !selectedAdminThread) return;
+    if (!open || !hasAdminChatAccess || !selectedAdminThread) return;
     if (selectedAdminThread.unreadByAdmin > 0) {
       const targetId = selectedAdminThread.threadId;
       setAdminThreads((prev) =>
@@ -599,7 +601,7 @@ export function ChatAdminWidget({
       );
       void markThreadReadByAdmin(targetId).catch(() => {});
     }
-  }, [open, isAdmin, isVerifiedAdminGoogle, selectedAdminThread]);
+  }, [open, hasAdminChatAccess, selectedAdminThread]);
 
   // Auto-scroll ke pesan terbaru
   useEffect(() => {
@@ -646,7 +648,7 @@ export function ChatAdminWidget({
   );
 
   useEffect(() => {
-    if (!isAdmin || !isVerifiedAdminGoogle) {
+    if (!hasAdminChatAccess) {
       onAdminInboxStatsChange?.({ unreadCount: 0, openCount: 0 });
       return;
     }
@@ -654,7 +656,7 @@ export function ChatAdminWidget({
       unreadCount: totalAdminUnread,
       openCount: openAdminThreadsCount,
     });
-  }, [isAdmin, isVerifiedAdminGoogle, totalAdminUnread, openAdminThreadsCount, onAdminInboxStatsChange]);
+  }, [hasAdminChatAccess, totalAdminUnread, openAdminThreadsCount, onAdminInboxStatsChange]);
 
   const handleCloseModal = () => {
     onOpenChange(false);
@@ -897,46 +899,52 @@ export function ChatAdminWidget({
           </button>
         )}
 
-        <button
-          type="button"
-          onClick={() => onOpenChange(true)}
-          aria-label={isAdmin ? 'Buka Inbox Chat Admin' : 'Buka Chat Admin'}
-          className="relative inline-flex items-center gap-2.5 px-4 py-3 rounded-xl bg-[#1F4E78] hover:bg-[#163A59] text-white text-sm font-semibold shadow-lg border border-white/15 transition-all"
-        >
-          <MessageSquare className="w-4 h-4 shrink-0" />
-          <span>{isAdmin ? 'Inbox Chat Admin' : 'Chat Admin'}</span>
-          {!isAdmin && adminOnline && (
-            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-300/40 text-emerald-100 text-[10px] font-semibold">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              Online
-            </span>
-          )}
-          {isAdmin && totalAdminUnread > 0 && (
-            <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold tabular-nums shadow-xs">
-              {totalAdminUnread > 99 ? '99+' : totalAdminUnread}
-            </span>
-          )}
-          {!isAdmin && operatorUnreadCount > 0 && (
-            <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold tabular-nums shadow-xs">
-              {operatorUnreadCount > 99 ? '99+' : operatorUnreadCount}
-            </span>
-          )}
-          {((isAdmin && totalAdminUnread > 0) || (!isAdmin && operatorUnreadCount > 0)) && (
-            <span
-              className="absolute -top-1.5 -right-1.5 flex h-3.5 w-3.5"
-              title={
-                isAdmin
-                  ? `${totalAdminUnread} pesan belum dibaca`
-                  : `${operatorUnreadCount} pesan baru dari Admin`
-              }
-            >
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-600 ring-2 ring-white" />
-            </span>
-          )}
-        </button>
+        {!isPresentationMode && (
+          <button
+            type="button"
+            onClick={() => onOpenChange(true)}
+            aria-label={isAdmin ? 'Buka Inbox Chat Admin' : 'Buka Chat Admin'}
+            className="relative inline-flex items-center gap-2.5 px-4 py-3 rounded-xl bg-[#1F4E78] hover:bg-[#163A59] text-white text-sm font-semibold shadow-lg border border-white/15 transition-all"
+          >
+            <MessageSquare className="w-4 h-4 shrink-0" />
+            <span>{isAdmin ? 'Inbox Chat Admin' : 'Chat Admin'}</span>
+            {!isAdmin && adminOnline && (
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-500/25 border border-emerald-300/40 text-emerald-100 text-[10px] font-semibold">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Online
+              </span>
+            )}
+            {isAdmin && totalAdminUnread > 0 && (
+              <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold tabular-nums shadow-xs">
+                {totalAdminUnread > 99 ? '99+' : totalAdminUnread}
+              </span>
+            )}
+            {!isAdmin && operatorUnreadCount > 0 && (
+              <span className="inline-flex items-center justify-center min-w-5 h-5 px-1.5 rounded-full bg-red-600 text-white text-[11px] font-bold tabular-nums shadow-xs">
+                {operatorUnreadCount > 99 ? '99+' : operatorUnreadCount}
+              </span>
+            )}
+            {((isAdmin && totalAdminUnread > 0) || (!isAdmin && operatorUnreadCount > 0)) && (
+              <span
+                className="absolute -top-1.5 -right-1.5 flex h-3.5 w-3.5"
+                title={
+                  isAdmin
+                    ? `${totalAdminUnread} pesan belum dibaca`
+                    : `${operatorUnreadCount} pesan baru dari Admin`
+                }
+              >
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-3.5 w-3.5 bg-red-600 ring-2 ring-white" />
+              </span>
+            )}
+          </button>
+        )}
       </div>
     );
+  }
+
+  if (isPresentationMode) {
+    return null;
   }
 
   // ===========================================================================
@@ -1004,7 +1012,7 @@ export function ChatAdminWidget({
             </div>
           </div>
 
-          {!isVerifiedAdminGoogle ? (
+          {!hasAdminChatAccess ? (
             <div className="flex-1 flex flex-col items-center justify-center p-6 text-center max-w-md mx-auto">
               <div className="w-12 h-12 rounded-xl bg-blue-50 text-[#1F4E78] flex items-center justify-center mb-3">
                 <ShieldCheck className="w-6 h-6" />

@@ -27,9 +27,9 @@ interface DatabaseExportModalProps {
   onClose: () => void;
   schools: PortalSchoolRecord[];
   masterSchools: NormalizedMasterSchool[];
-  isVerifiedAdminGoogle: boolean;
-  googleAuthBusy: boolean;
-  onConnectGoogleAdmin: () => Promise<void>;
+  canExportDatabase: boolean;
+  googleAuthBusy?: boolean;
+  onConnectGoogleAdmin?: () => Promise<void>;
 }
 
 const ALL_SHEETS: { key: DatabaseExportSheetKey; label: string; desc: string }[] = [
@@ -86,8 +86,8 @@ export function DatabaseExportModal({
   onClose,
   schools,
   masterSchools,
-  isVerifiedAdminGoogle,
-  googleAuthBusy,
+  canExportDatabase,
+  googleAuthBusy = false,
   onConnectGoogleAdmin,
 }: DatabaseExportModalProps) {
   const [jenjang, setJenjang] = useState<'Semua' | Jenjang>('Semua');
@@ -322,25 +322,28 @@ export function DatabaseExportModal({
             </div>
           )}
 
-          {!isVerifiedAdminGoogle && (
+          {!canExportDatabase && (
             <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
               <p>
-                Hubungkan akun <strong>Google Admin ({BOOTSTRAPPED_ADMIN_EMAIL})</strong> terlebih
-                dahulu untuk mengekspor seluruh isi database secara aman.
+                Masuk menggunakan <strong>Sandi Admin / Sandi Presentasi</strong> atau hubungkan akun{' '}
+                <strong>Google Admin ({BOOTSTRAPPED_ADMIN_EMAIL})</strong> terlebih dahulu untuk
+                mengekspor seluruh isi database secara aman.
               </p>
-              <button
-                type="button"
-                disabled={googleAuthBusy}
-                onClick={() => void onConnectGoogleAdmin()}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1F4E78] hover:bg-[#163A59] text-white text-xs font-semibold disabled:opacity-60"
-              >
-                {googleAuthBusy ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                )}
-                Hubungkan Google Admin
-              </button>
+              {onConnectGoogleAdmin && (
+                <button
+                  type="button"
+                  disabled={googleAuthBusy}
+                  onClick={() => void onConnectGoogleAdmin()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1F4E78] hover:bg-[#163A59] text-white text-xs font-semibold disabled:opacity-60"
+                >
+                  {googleAuthBusy ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                  )}
+                  Hubungkan Google Admin
+                </button>
+              )}
             </div>
           )}
 
@@ -373,7 +376,7 @@ export function DatabaseExportModal({
           </button>
           <button
             type="button"
-            disabled={exporting || !isVerifiedAdminGoogle || selectedSheets.size === 0}
+            disabled={exporting || !canExportDatabase || selectedSheets.size === 0}
             onClick={() => void handleExport()}
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs disabled:opacity-50 transition-colors"
           >

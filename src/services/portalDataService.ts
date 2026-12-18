@@ -7,9 +7,14 @@ import {
 } from '../firebase';
 import {
   apiFetch,
+  clearAdminAuthToken,
   clearOperatorAuthToken,
+  ClientAdminRole,
+  getAdminAuthToken,
+  getAdminTokenRole,
   getOperatorAuthToken,
   PortalApiError,
+  setAdminAuthToken,
   setOperatorAuthToken,
 } from './portalApiClient';
 import {
@@ -38,12 +43,10 @@ import {
 // Kunci legacy localStorage (hanya untuk migrasi satu-klik ke database PostgreSQL)
 const LEGACY_STORAGE_KEY_SCHOOLS = 'portal_sultra_schools_v1';
 const LEGACY_STORAGE_KEY_MASTER_PATOKAN = 'portal_sultra_master_patokan_v1';
-const STORAGE_KEY_ADMIN_PIN = 'portal_sultra_admin_pin_v1';
 const LEGACY_STORAGE_KEY_OPERATOR_SESSION = 'portal_sultra_operator_session_v1';
-const DEFAULT_ADMIN_PIN = '2026';
 
 // =============================================================================
-// LIGHTWEIGHT DETERMINISTIC HASH FOR OPERATOR SCHOOL PASSWORD / ADMIN PIN
+// LIGHTWEIGHT DETERMINISTIC HASH FOR OPERATOR SCHOOL PASSWORD (LEGACY MIGRATION)
 // =============================================================================
 
 export function hashCredential(raw: string, salt = 'sultra_portal_v1'): string {
@@ -60,41 +63,159 @@ export function hashCredential(raw: string, salt = 'sultra_portal_v1'): string {
   return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 
-export function getAdminPin(): string {
+// =============================================================================
+// SERVER-VERIFIED ADMIN & PRESENTATION PASSWORD AUTHENTICATION
+// =============================================================================
+
+export interface AdminAuthStatus {
+  adminPasswordConfigured: boolean;
+  presentationPasswordConfigured: boolean;
+  requiresInitialSetup: boolean;
+  envManagedAdmin: boolean;
+  envManagedPresentation: boolean;
+  updatedAt: string | null;
+  session: {
+    isAdmin: boolean;
+    isAdminViewer: boolean;
+    role: ClientAdminRole | null;
+    viaGoogle: boolean;
+    viaPassword: boolean;
+  };
+}
+
+export async function fetchAdminAuthStatus(): Promise<AdminAuthStatus> {
+  const res = await apiFetch<AdminAuthStatus & { ok: boolean }>('/admin/auth/status');
+  return {
+    adminPasswordConfigured: Boolean(res.adminPasswordConfigured),
+    presentationPasswordConfigured: Boolean(res.presentationPasswordConfigured),
+    requiresInitialSetup: Boolean(res.requiresInitialSetup),
+    envManagedAdmin: Boolean(res.envManagedAdmin),
+    envManagedPresentation: Boolean(res.envManagedPresentation),
+    updatedAt: res.updatedAt || null,
+    session: {
+      isAdmin: Boolean(res.session?.isAdmin),
+      isAdminViewer: Boolean(res.session?.isAdminViewer),
+      role:
+        res.session?.role === 'admin' || res.session?.role === 'viewer'
+          ? res.session.role
+          : null,
+      viaGoogle: Boolean(res.session?.viaGoogle),
+      viaPassword: Boolean(res.session?.viaPassword),
+    },
+  };
+}
+
+export async function setupInitialAdminCredentials(params: {
+  adminPassword: string;
+  presentationPassword?: string;
+}): Promise<{
+  ok: boolean;
+  role?: ClientAdminRole;
+  presentationConfigured?: boolean;
+  error?: string;
+}> {
   try {
-    return localStorage.getItem(STORAGE_KEY_ADMIN_PIN) || DEFAULT_ADMIN_PIN;
-  } catch {
-    return DEFAULT_ADMIN_PIN;
+    const res = await apiFetch<{
+      ok: boolean;
+      role: ClientAdminRole;
+      token: string;
+      presentationConfigured?: boolean;
+    }>('/admin/auth/setup', {
+      method: 'POST',
+      body: {
+        adminPassword: params.adminPassword,
+        presentationPassword: params.presentationPassword || '',
+      },
+    });
+    if (res.token) {
+      setAdminAuthToken(res.token);
+    }
+    return {
+      ok: true,
+      role: res.role || 'admin',
+      presentationConfigured: Boolean(res.presentationConfigured),
+    };
+  } catch (err) {
+    return { ok: false, error: formatWriteError(err) };
   }
 }
 
-export function verifyAdminPin(pin: string): boolean {
-  return pin.trim() === getAdminPin();
+export async function loginWithAdminPassword(
+  password: string,
+  mode: 'auto' | 'admin' | 'viewer' = 'auto'
+): Promise<{
+  ok: boolean;
+  role?: ClientAdminRole;
+  label?: string;
+  error?: string;
+  code?: string;
+}> {
+  try {
+    const res = await apiFetch<{
+      ok: boolean;
+      role: ClientAdminRole;
+      token: string;
+      label?: string;
+    }>('/admin/auth/login', {
+      method: 'POST',
+      body: { password, mode },
+    });
+    if (res.token) {
+      setAdminAuthToken(res.token);
+    }
+    return {
+      ok: true,
+      role: res.role,
+      label: res.label,
+    };
+  } catch (err) {
+    const code = err instanceof PortalApiError ? err.code : undefined;
+    return { ok: false, error: formatWriteError(err), code };
+  }
 }
 
-export function updateAdminPin(currentPin: string, nextPin: string): { ok: boolean; message: string } {
-  if (!verifyAdminPin(currentPin)) {
-    return { ok: false, message: 'PIN / Sandi Admin lama tidak sesuai.' };
+export async function updateServerAdminCredentials(params: {
+  adminPassword?: string;
+  presentationPassword?: string;
+  clearPresentation?: boolean;
+}): Promise<{
+  ok: boolean;
+  adminPasswordConfigured?: boolean;
+  presentationPasswordConfigured?: boolean;
+  updatedAt?: string;
+  error?: string;
+}> {
+  try {
+    const res = await apiFetch<{
+      ok: boolean;
+      adminPasswordConfigured: boolean;
+      presentationPasswordConfigured: boolean;
+      updatedAt: string;
+    }>('/admin/auth/credentials', {
+      method: 'POST',
+      body: params,
+    });
+    return {
+      ok: true,
+      adminPasswordConfigured: Boolean(res.adminPasswordConfigured),
+      presentationPasswordConfigured: Boolean(res.presentationPasswordConfigured),
+      updatedAt: res.updatedAt,
+    };
+  } catch (err) {
+    return { ok: false, error: formatWriteError(err) };
   }
-  const cleanNext = nextPin.trim();
-  if (cleanNext.length < 4) {
-    return { ok: false, message: 'PIN / Sandi Admin baru minimal 4 karakter.' };
-  }
-  localStorage.setItem(STORAGE_KEY_ADMIN_PIN, cleanNext);
-  return { ok: true, message: 'PIN / Sandi Admin berhasil diperbarui.' };
 }
 
-export function setAdminPinDirect(nextPin: string): { ok: boolean; message: string } {
-  const cleanNext = nextPin.trim();
-  if (cleanNext.length < 4) {
-    return { ok: false, message: 'PIN / Sandi Admin baru minimal 4 karakter.' };
-  }
-  localStorage.setItem(STORAGE_KEY_ADMIN_PIN, cleanNext);
-  return { ok: true, message: 'PIN / Sandi Admin berhasil diperbarui.' };
+export function logoutAdminPasswordSession(): void {
+  clearAdminAuthToken();
 }
 
 export function isCurrentUserAdmin(): boolean {
-  return isVerifiedAdminGoogleUser(auth.currentUser);
+  return isVerifiedAdminGoogleUser(auth.currentUser) || getAdminTokenRole() === 'admin';
+}
+
+export function isCurrentUserAdminOrViewer(): boolean {
+  return isCurrentUserAdmin() || getAdminTokenRole() === 'viewer';
 }
 
 // =============================================================================
@@ -2026,11 +2147,11 @@ export async function saveMaintenanceConfig(input: {
   message: string;
   estimatedUntil: string;
 }): Promise<{ ok: boolean; error?: string; config?: MaintenanceConfig }> {
-  const user = auth.currentUser;
-  if (!user || !isCurrentUserAdmin()) {
+  if (!isCurrentUserAdmin()) {
     return {
       ok: false,
-      error: `Silakan hubungkan akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) terlebih dahulu untuk mengubah status Mode Maintenance.`,
+      error:
+        'Silakan masuk dengan Sandi Admin Penuh atau akun Google Admin terlebih dahulu untuk mengubah status Mode Maintenance.',
     };
   }
 
@@ -2186,11 +2307,11 @@ export async function saveAnnouncementConfig(input: {
   enabled: boolean;
   items: AnnouncementItem[];
 }): Promise<{ ok: boolean; error?: string; config?: AnnouncementConfig }> {
-  const user = auth.currentUser;
-  if (!user || !isCurrentUserAdmin()) {
+  if (!isCurrentUserAdmin()) {
     return {
       ok: false,
-      error: `Silakan hubungkan akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) terlebih dahulu untuk mengubah pengumuman running text.`,
+      error:
+        'Silakan masuk dengan Sandi Admin Penuh atau akun Google Admin terlebih dahulu untuk mengubah pengumuman running text.',
     };
   }
 
@@ -2375,16 +2496,32 @@ export interface DatabaseExportOptions {
 export async function downloadFullDatabaseExcel(
   options: DatabaseExportOptions = {}
 ): Promise<{ filename: string; sizeBytes: number }> {
+  const activeAdminToken = getAdminAuthToken();
   const user = auth.currentUser;
-  if (!user || !isVerifiedAdminGoogleUser(user)) {
+  const hasGoogleAdmin = Boolean(user && isVerifiedAdminGoogleUser(user));
+
+  if (!hasGoogleAdmin && !activeAdminToken) {
     throw new Error(
       user?.email
-        ? `Akun Google aktif (${user.email}) bukan akun Admin Dinas. Silakan ganti ke akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}).`
-        : `Hubungkan akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) terlebih dahulu untuk mengekspor seluruh database ke Excel.`
+        ? `Akun Google aktif (${user.email}) bukan akun Admin Dinas. Silakan masuk menggunakan Sandi Admin / Sandi Presentasi atau akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}).`
+        : 'Silakan masuk menggunakan Sandi Admin, Sandi Presentasi, atau akun Google Admin terlebih dahulu untuk mengekspor seluruh database ke Excel.'
     );
   }
 
-  const idToken = await user.getIdToken();
+  const headers: Record<string, string> = {};
+  if (activeAdminToken) {
+    headers['X-Admin-Token'] = activeAdminToken;
+  }
+  if (hasGoogleAdmin && user) {
+    const idToken = await user.getIdToken();
+    if (idToken) {
+      headers['Authorization'] = `Bearer ${idToken}`;
+    }
+  }
+  if (!headers['Authorization'] && activeAdminToken) {
+    headers['Authorization'] = `Bearer ${activeAdminToken}`;
+  }
+
   const params = new URLSearchParams();
   if (options.jenjang && options.jenjang !== 'Semua') {
     params.set('jenjang', options.jenjang);
@@ -2399,9 +2536,7 @@ export async function downloadFullDatabaseExcel(
   const qs = params.toString();
   const response = await fetch(`/api/export/database.xlsx${qs ? `?${qs}` : ''}`, {
     method: 'GET',
-    headers: {
-      Authorization: `Bearer ${idToken}`,
-    },
+    headers,
     cache: 'no-store',
   });
 

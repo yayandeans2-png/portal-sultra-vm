@@ -12,6 +12,8 @@ export interface JenjangRowMetrics {
   kip: number;
   belum: number;
   totalKm: number;
+  mampuBantuan: number;
+  mampuTidak: number;
   ruang: number;
   baik: number;
   rusak: number;
@@ -25,6 +27,8 @@ export interface JenjangTotalMetrics {
   kip: number;
   belum: number;
   totalKm: number;
+  mampuBantuan: number;
+  mampuTidak: number;
   ruang: number;
   baik: number;
   rusak: number;
@@ -78,17 +82,17 @@ interface ColumnGroupDatum {
 const BANTUAN_SERIES: SeriesDefinition[] = [
   {
     key: 'belum',
-    label: 'Belum KIP/PIP',
-    shortLabel: 'Belum',
-    color: '#D97706',
+    label: 'Kurang Mampu Belum KIP/PIP',
+    shortLabel: 'KM Belum',
+    color: '#F59E0B',
     textClass: 'text-amber-700',
     dotClass: 'bg-amber-500',
     barClass: 'bg-amber-500',
   },
   {
     key: 'pip',
-    label: 'Penerima PIP',
-    shortLabel: 'PIP',
+    label: 'Kurang Mampu Penerima PIP',
+    shortLabel: 'KM PIP',
     color: '#0D6EFD',
     textClass: 'text-[#0D6EFD]',
     dotClass: 'bg-[#0D6EFD]',
@@ -96,12 +100,30 @@ const BANTUAN_SERIES: SeriesDefinition[] = [
   },
   {
     key: 'kip',
-    label: 'Penerima KIP',
-    shortLabel: 'KIP',
+    label: 'Kurang Mampu Penerima KIP',
+    shortLabel: 'KM KIP',
     color: '#059669',
     textClass: 'text-emerald-700',
     dotClass: 'bg-emerald-600',
     barClass: 'bg-emerald-600',
+  },
+  {
+    key: 'mampuBantuan',
+    label: 'Mampu Penerima PIP/KIP',
+    shortLabel: 'Mampu PIP/KIP',
+    color: '#7C3AED',
+    textClass: 'text-violet-700',
+    dotClass: 'bg-violet-600',
+    barClass: 'bg-violet-600',
+  },
+  {
+    key: 'mampuTidak',
+    label: 'Siswa Mampu',
+    shortLabel: 'Mampu',
+    color: '#94A3B8',
+    textClass: 'text-slate-600',
+    dotClass: 'bg-slate-400',
+    barClass: 'bg-slate-400',
   },
 ];
 
@@ -159,17 +181,17 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
   const viewData = useMemo(() => {
     if (chartMode === 'bantuan') {
       const denom = Math.max(1, total.totalSiswa);
-      const mampuCount = Math.max(0, total.totalSiswa - total.totalKm);
       const pctBelum = (total.belum / denom) * 100;
       const pctPip = (total.pip / denom) * 100;
       const pctKip = (total.kip / denom) * 100;
-      const pctMampu = Math.max(0, 100 - pctBelum - pctPip - pctKip);
+      const pctMampuBantuan = (total.mampuBantuan / denom) * 100;
+      const pctMampuTidak = (total.mampuTidak / denom) * 100;
       const pctTotalKm = (total.totalKm / denom) * 100;
 
       const donutSegments: DonutSegment[] = [
         {
           key: 'belum',
-          label: 'Belum KIP/PIP',
+          label: 'Kurang Mampu Belum KIP/PIP',
           count: total.belum,
           pct: pctBelum,
           color: '#F59E0B',
@@ -178,7 +200,7 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
         },
         {
           key: 'pip',
-          label: 'Penerima PIP',
+          label: 'Kurang Mampu Penerima PIP',
           count: total.pip,
           pct: pctPip,
           color: '#0D6EFD',
@@ -187,7 +209,7 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
         },
         {
           key: 'kip',
-          label: 'Penerima KIP',
+          label: 'Kurang Mampu Penerima KIP',
           count: total.kip,
           pct: pctKip,
           color: '#059669',
@@ -195,13 +217,22 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
           dotClass: 'bg-emerald-600',
         },
         {
-          key: 'mampu',
-          label: 'Mampu / Lainnya',
-          count: mampuCount,
-          pct: pctMampu,
-          color: '#CBD5E1',
+          key: 'mampuBantuan',
+          label: 'Mampu Penerima PIP/KIP',
+          count: total.mampuBantuan,
+          pct: pctMampuBantuan,
+          color: '#7C3AED',
+          textClass: 'text-violet-700',
+          dotClass: 'bg-violet-600',
+        },
+        {
+          key: 'mampuTidak',
+          label: 'Siswa Mampu',
+          count: total.mampuTidak,
+          pct: pctMampuTidak,
+          color: '#94A3B8',
           textClass: 'text-slate-600',
-          dotClass: 'bg-slate-300',
+          dotClass: 'bg-slate-400',
         },
       ];
 
@@ -210,6 +241,8 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
         const rBelum = (r.belum / d) * 100;
         const rPip = (r.pip / d) * 100;
         const rKip = (r.kip / d) * 100;
+        const rMampuBantuan = (r.mampuBantuan / d) * 100;
+        const rMampuTidak = (r.mampuTidak / d) * 100;
         const rKmPct = (r.totalKm / d) * 100;
         return {
           jenjang: r.jenjang,
@@ -218,7 +251,7 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
           bars: [
             {
               seriesKey: 'belum',
-              label: 'Belum KIP/PIP',
+              label: 'Kurang Mampu Belum KIP/PIP',
               count: r.belum,
               pct: rBelum,
               barClass: 'bg-amber-500',
@@ -226,7 +259,7 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
             },
             {
               seriesKey: 'pip',
-              label: 'PIP',
+              label: 'Kurang Mampu Penerima PIP',
               count: r.pip,
               pct: rPip,
               barClass: 'bg-[#0D6EFD]',
@@ -234,11 +267,27 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
             },
             {
               seriesKey: 'kip',
-              label: 'KIP',
+              label: 'Kurang Mampu Penerima KIP',
               count: r.kip,
               pct: rKip,
               barClass: 'bg-emerald-600',
               textClass: 'text-emerald-700',
+            },
+            {
+              seriesKey: 'mampuBantuan',
+              label: 'Mampu Penerima PIP/KIP',
+              count: r.mampuBantuan,
+              pct: rMampuBantuan,
+              barClass: 'bg-violet-600',
+              textClass: 'text-violet-700',
+            },
+            {
+              seriesKey: 'mampuTidak',
+              label: 'Siswa Mampu',
+              count: r.mampuTidak,
+              pct: rMampuTidak,
+              barClass: 'bg-slate-400',
+              textClass: 'text-slate-600',
             },
           ],
         };
@@ -253,7 +302,7 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
 
       return {
         subtitle:
-          'Perbandingan persentase siswa Kurang Mampu (Belum KIP/PIP, PIP, dan KIP) terhadap total siswa per jenjang.',
+          'Distribusi kategori Kurang Mampu (Belum KIP/PIP, Penerima PIP, Penerima KIP) serta Siswa Mampu & Mampu Penerima PIP/KIP.',
         unit: 'siswa',
         series: BANTUAN_SERIES,
         donutSegments,
@@ -263,6 +312,7 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
         groups,
         yMax,
         yTicks,
+        isDenseBars: true,
       };
     }
 
@@ -334,6 +384,7 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
         groups,
         yMax: 100,
         yTicks: [0, 25, 50, 75, 100],
+        isDenseBars: false,
       };
     }
 
@@ -407,6 +458,7 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
       groups,
       yMax: 100,
       yTicks: [0, 25, 50, 75, 100],
+      isDenseBars: false,
     };
   }, [chartMode, rows, total, masterCountByJenjang]);
 
@@ -542,13 +594,13 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
 
               {/* Nilai Utama di Tengah Donut */}
               {activeDonutSegment && (
-                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-4">
+                <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center px-5">
                   <span
-                    className={`text-2xl font-bold font-mono tabular-nums leading-none ${activeDonutSegment.textClass}`}
+                    className={`text-xl font-bold font-mono tabular-nums leading-none ${activeDonutSegment.textClass}`}
                   >
                     {activeDonutSegment.pct.toFixed(1)}%
                   </span>
-                  <span className="text-[11px] font-semibold text-slate-700 mt-1 leading-tight">
+                  <span className="text-[10px] font-semibold text-slate-700 mt-1 leading-tight line-clamp-2">
                     {activeDonutSegment.label}
                   </span>
                   <span className="text-[10px] font-mono tabular-nums text-slate-500 mt-0.5">
@@ -568,17 +620,17 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
                     key={seg.key}
                     onMouseEnter={() => setHoveredSeries(seg.key)}
                     onMouseLeave={() => setHoveredSeries(null)}
-                    className={`flex items-center justify-between gap-2 py-2 px-1.5 -mx-1.5 rounded-md transition-colors cursor-pointer ${
+                    className={`flex items-center justify-between gap-2 py-1.5 px-1.5 -mx-1.5 rounded-md transition-colors cursor-pointer ${
                       isActive ? 'bg-slate-50' : ''
                     } ${isDimmed ? 'opacity-45' : 'opacity-100'}`}
                   >
-                    <span className="inline-flex items-center gap-2 text-xs text-slate-700">
+                    <span className="inline-flex items-center gap-2 text-[11px] text-slate-700 min-w-0">
                       <span className={`w-2.5 h-2.5 rounded-xs shrink-0 ${seg.dotClass}`} />
-                      <span className={isActive ? 'font-semibold text-slate-900' : ''}>
+                      <span className={`truncate ${isActive ? 'font-semibold text-slate-900' : ''}`}>
                         {seg.label}
                       </span>
                     </span>
-                    <span className="text-xs font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                    <span className="text-[11px] font-mono tabular-nums text-slate-700 whitespace-nowrap shrink-0">
                       <strong className={seg.textClass}>{formatNumber(seg.count)}</strong>{' '}
                       <span className="text-slate-400">({seg.pct.toFixed(1)}%)</span>
                     </span>
@@ -601,7 +653,7 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
             <span className="text-xs font-bold text-slate-800">
               Perbandingan SMA · SMK · SLB
             </span>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
               {viewData.series.map((s) => {
                 const isDimmed = hoveredSeries !== null && hoveredSeries !== s.key;
                 return (
@@ -627,9 +679,9 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
 
           {/* Area Grafik Kolom Vertikal */}
           <div className="overflow-x-auto pb-1">
-            <div className="min-w-[460px] pt-9">
-              <div className="relative h-48 pl-10 pr-2">
-                {/* Garis Grid Horizontal + Label Sumbu Y (koordinat 0%–yMax sama persis dengan batang) */}
+            <div className={`${viewData.isDenseBars ? 'min-w-[620px]' : 'min-w-[460px]'} pt-9`}>
+              <div className="relative h-52 pl-10 pr-2">
+                {/* Garis Grid Horizontal + Label Sumbu Y */}
                 {viewData.yTicks.map((tick) => {
                   const bottomPct = (tick / viewData.yMax) * 100;
                   return (
@@ -653,11 +705,17 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
                 })}
 
                 {/* Kelompok Kolom per Jenjang */}
-                <div className="relative z-10 h-full grid grid-cols-3 gap-4 sm:gap-6 pl-2">
+                <div
+                  className={`relative z-10 h-full grid grid-cols-3 pl-2 ${
+                    viewData.isDenseBars ? 'gap-5 sm:gap-7' : 'gap-4 sm:gap-6'
+                  }`}
+                >
                   {viewData.groups.map((group) => (
                     <div
                       key={group.jenjang}
-                      className="h-full flex items-end justify-center gap-2 sm:gap-3"
+                      className={`h-full flex items-end justify-center ${
+                        viewData.isDenseBars ? 'gap-1.5 sm:gap-2' : 'gap-2 sm:gap-3'
+                      }`}
                     >
                       {group.bars.map((bar) => {
                         const heightPct = Math.min(
@@ -674,7 +732,9 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
                             onMouseEnter={() => setHoveredSeries(bar.seriesKey)}
                             onMouseLeave={() => setHoveredSeries(null)}
                             title={`${group.jenjang} · ${bar.label}: ${formatNumber(bar.count)} ${viewData.unit} (${bar.pct.toFixed(1)}%)`}
-                            className={`relative flex-1 max-w-[52px] h-full cursor-pointer transition-opacity duration-150 ${
+                            className={`relative flex-1 ${
+                              viewData.isDenseBars ? 'max-w-[38px]' : 'max-w-[52px]'
+                            } h-full cursor-pointer transition-opacity duration-150 ${
                               isDimmed ? 'opacity-30' : 'opacity-100'
                             }`}
                           >
@@ -690,11 +750,17 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
                             >
                               <div className="pointer-events-none absolute bottom-full left-1/2 -translate-x-1/2 mb-1 text-center leading-tight whitespace-nowrap">
                                 <div
-                                  className={`text-[11px] font-bold font-mono tabular-nums ${bar.textClass}`}
+                                  className={`${
+                                    viewData.isDenseBars ? 'text-[10px]' : 'text-[11px]'
+                                  } font-bold font-mono tabular-nums tracking-tight ${bar.textClass}`}
                                 >
                                   {bar.pct.toFixed(1)}%
                                 </div>
-                                <div className="text-[10px] font-mono tabular-nums text-slate-500">
+                                <div
+                                  className={`${
+                                    viewData.isDenseBars ? 'text-[9px]' : 'text-[10px]'
+                                  } font-mono tabular-nums tracking-tight text-slate-500`}
+                                >
                                   {formatNumber(bar.count)}
                                 </div>
                               </div>
@@ -708,7 +774,11 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
               </div>
 
               {/* Label X-Axis (SMA • SMK • SLB + Ringkasan Singkat) */}
-              <div className="grid grid-cols-3 gap-4 sm:gap-6 pl-12 pr-2 pt-3">
+              <div
+                className={`grid grid-cols-3 pl-12 pr-2 pt-3 ${
+                  viewData.isDenseBars ? 'gap-5 sm:gap-7' : 'gap-4 sm:gap-6'
+                }`}
+              >
                 {viewData.groups.map((group) => (
                   <div key={group.jenjang} className="text-center">
                     <div className="text-xs font-bold text-[#1F4E78]">{group.jenjang}</div>

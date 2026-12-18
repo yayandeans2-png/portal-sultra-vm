@@ -5,6 +5,8 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Eye,
+  EyeOff,
   FileSpreadsheet,
   KeyRound,
   Loader2,
@@ -13,6 +15,7 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  Trash2,
   Users,
   X,
 } from 'lucide-react';
@@ -23,12 +26,14 @@ import {
   PortalSchoolRecord,
 } from '../../types/portal';
 import {
+  AdminAuthStatus,
   exportRowsToExcel,
+  fetchAdminAuthStatus,
+  isCurrentUserAdmin,
   listOperatorAuthStatuses,
   OperatorAuthStatusRecord,
   resetOperatorAccountPasswordByAdmin,
-  setAdminPinDirect,
-  updateAdminPin,
+  updateServerAdminCredentials,
 } from '../../services/portalDataService';
 import { BOOTSTRAPPED_ADMIN_EMAIL, isVerifiedAdminGoogleUser } from '../../firebase';
 import { formatNumber } from '../../utils/exportUtils';
@@ -90,19 +95,24 @@ export function AdminPasswordModal({
     null
   );
 
-  // Tab 2: Ganti Sandi / PIN Admin
-  const [oldAdminPin, setOldAdminPin] = useState('');
-  const [newAdminPin, setNewAdminPin] = useState('');
-  const [confirmAdminPin, setConfirmAdminPin] = useState('');
+  // Tab 2: Kelola Sandi Admin Penuh & Sandi Presentasi (Server PostgreSQL)
+  const [serverAuthStatus, setServerAuthStatus] = useState<AdminAuthStatus | null>(null);
+  const [loadingAuthStatus, setLoadingAuthStatus] = useState(false);
+  const [newAdminPass, setNewAdminPass] = useState('');
+  const [confirmAdminPass, setConfirmAdminPass] = useState('');
+  const [newPresentationPass, setNewPresentationPass] = useState('');
+  const [confirmPresentationPass, setConfirmPresentationPass] = useState('');
+  const [showServerPass, setShowServerPass] = useState(false);
+  const [savingCredentials, setSavingCredentials] = useState(false);
   const [adminFeedback, setAdminFeedback] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
 
-  const isVerifiedAdminGoogle = isVerifiedAdminGoogleUser(authUser);
+  const hasAdminServerAccess = isVerifiedAdminGoogleUser(authUser) || isCurrentUserAdmin();
 
   const loadStatusesFromCloud = async () => {
-    if (!isVerifiedAdminGoogle) return;
+    if (!hasAdminServerAccess) return;
     setLoadingStatuses(true);
     try {
       const map = await listOperatorAuthStatuses();
@@ -112,12 +122,25 @@ export function AdminPasswordModal({
     }
   };
 
+  const loadServerAuthStatus = async () => {
+    setLoadingAuthStatus(true);
+    try {
+      const status = await fetchAdminAuthStatus();
+      setServerAuthStatus(status);
+    } catch {
+      // Abaikan sementara
+    } finally {
+      setLoadingAuthStatus(false);
+    }
+  };
+
   useEffect(() => {
     if (!open) return;
-    if (isVerifiedAdminGoogle) {
+    if (hasAdminServerAccess) {
       void loadStatusesFromCloud();
     }
-  }, [open, isVerifiedAdminGoogle]);
+    void loadServerAuthStatus();
+  }, [open, hasAdminServerAccess]);
 
   // Gabungkan semua sekolah dari Database Satuan Pendidikan + sekolah yang sudah input
   const allAccounts = useMemo<OperatorAccountRow[]>(() => {
@@ -232,8 +255,8 @@ export function AdminPasswordModal({
 
   if (!open) return null;
 
-  const ensureGoogleAdmin = async (): Promise<boolean> => {
-    if (isVerifiedAdminGoogle) return true;
+  const ensureAdminServerAccess = async (): Promise<boolean> => {
+    if (hasAdminServerAccess) return true;
     try {
       const u = await onSignInGoogle();
       if (isVerifiedAdminGoogleUser(u)) {
@@ -244,14 +267,14 @@ export function AdminPasswordModal({
       setOpFeedback({
         type: 'error',
         text: u?.email
-          ? `Akun Google ${u.email} bukan akun Admin Dinas. Silakan pilih akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) untuk mereset sandi operator.`
-          : `Silakan masuk dengan akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) terlebih dahulu untuk mereset sandi operator di database cloud.`,
+          ? `Akun Google ${u.email} bukan akun Admin Dinas. Silakan masuk dengan Sandi Admin Penuh atau akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}).`
+          : `Silakan masuk dengan Sandi Admin Penuh atau akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) untuk mereset sandi operator.`,
       });
       return false;
     } catch {
       setOpFeedback({
         type: 'error',
-        text: 'Gagal menghubungkan akun Google Admin. Silakan coba lagi.',
+        text: 'Gagal memverifikasi akses Admin. Silakan coba lagi.',
       });
       return false;
     }
@@ -278,7 +301,7 @@ export function AdminPasswordModal({
 
     setResetBusy(true);
     try {
-      if (!(await ensureGoogleAdmin())) return;
+      if (!(await ensureAdminServerAccess())) return;
       const customVal = mode === 'set_custom' ? newOperatorPass.trim() : undefined;
       const res = await resetOperatorAccountPasswordByAdmin(targetNpsn, customVal);
       if (!res.ok) {
@@ -384,32 +407,109 @@ export function AdminPasswordModal({
     );
   };
 
-  const handleChangeAdminPinSubmit = (e: React.FormEvent) => {
+  const handleSaveServerCredentials = async (e: React.FormEvent) => {
     e.preventDefault();
     setAdminFeedback(null);
-    if (newAdminPin.trim().length < 4) {
-      setAdminFeedback({ type: 'error', text: 'Sandi / PIN Admin baru minimal 4 karakter.' });
-      return;
-    }
-    if (newAdminPin.trim() !== confirmAdminPin.trim()) {
-      setAdminFeedback({ type: 'error', text: 'Konfirmasi Sandi / PIN Admin baru tidak cocok.' });
-      return;
-    }
 
-    const res =
-      isVerifiedAdminGoogle && !oldAdminPin.trim()
-        ? setAdminPinDirect(newAdminPin)
-        : updateAdminPin(oldAdminPin, newAdminPin);
+    const cleanAdmin = newAdminPass.trim();
+    const cleanPres = newPresentationPass.trim();
 
-    if (!res.ok) {
-      setAdminFeedback({ type: 'error', text: res.message });
+    if (!cleanAdmin && !cleanPres) {
+      setAdminFeedback({
+        type: 'error',
+        text: 'Isi minimal satu kolom sandi baru (Sandi Admin Penuh atau Sandi Presentasi).',
+      });
       return;
     }
 
-    setOldAdminPin('');
-    setNewAdminPin('');
-    setConfirmAdminPin('');
-    setAdminFeedback({ type: 'success', text: res.message });
+    if (cleanAdmin) {
+      if (cleanAdmin.length < 6) {
+        setAdminFeedback({ type: 'error', text: 'Sandi Admin Penuh baru minimal 6 karakter.' });
+        return;
+      }
+      if (cleanAdmin !== confirmAdminPass.trim()) {
+        setAdminFeedback({
+          type: 'error',
+          text: 'Konfirmasi Sandi Admin Penuh baru tidak cocok.',
+        });
+        return;
+      }
+    }
+
+    if (cleanPres) {
+      if (cleanPres.length < 6) {
+        setAdminFeedback({ type: 'error', text: 'Sandi Presentasi baru minimal 6 karakter.' });
+        return;
+      }
+      if (cleanPres !== confirmPresentationPass.trim()) {
+        setAdminFeedback({
+          type: 'error',
+          text: 'Konfirmasi Sandi Presentasi baru tidak cocok.',
+        });
+        return;
+      }
+    }
+
+    if (cleanAdmin && cleanPres && cleanAdmin === cleanPres) {
+      setAdminFeedback({
+        type: 'error',
+        text: 'Sandi Presentasi harus berbeda dengan Sandi Admin Penuh.',
+      });
+      return;
+    }
+
+    setSavingCredentials(true);
+    try {
+      const res = await updateServerAdminCredentials({
+        adminPassword: cleanAdmin || undefined,
+        presentationPassword: cleanPres || undefined,
+      });
+      if (!res.ok) {
+        setAdminFeedback({
+          type: 'error',
+          text: res.error || 'Gagal menyimpan perubahan sandi di server.',
+        });
+        return;
+      }
+      setNewAdminPass('');
+      setConfirmAdminPass('');
+      setNewPresentationPass('');
+      setConfirmPresentationPass('');
+      await loadServerAuthStatus();
+      setAdminFeedback({
+        type: 'success',
+        text:
+          cleanAdmin && cleanPres
+            ? 'Sandi Admin Penuh dan Sandi Presentasi berhasil diperbarui & dienkripsi di server.'
+            : cleanAdmin
+              ? 'Sandi Admin Penuh berhasil diperbarui & dienkripsi di server.'
+              : 'Sandi Presentasi (Baca Saja) berhasil diperbarui & dienkripsi di server.',
+      });
+    } finally {
+      setSavingCredentials(false);
+    }
+  };
+
+  const handleClearPresentationPassword = async () => {
+    setAdminFeedback(null);
+    setSavingCredentials(true);
+    try {
+      const res = await updateServerAdminCredentials({ clearPresentation: true });
+      if (!res.ok) {
+        setAdminFeedback({
+          type: 'error',
+          text: res.error || 'Gagal menonaktifkan Sandi Presentasi.',
+        });
+        return;
+      }
+      await loadServerAuthStatus();
+      setAdminFeedback({
+        type: 'success',
+        text: 'Sandi Presentasi berhasil dinonaktifkan. Anda dapat mengaktifkannya kembali kapan saja.',
+      });
+    } finally {
+      setSavingCredentials(false);
+    }
   };
 
   const displayedAccounts = showAllRows ? filteredAccounts : filteredAccounts.slice(0, 150);
@@ -469,13 +569,13 @@ export function AdminPasswordModal({
                   : 'border-transparent text-slate-600 hover:text-slate-900'
               }`}
             >
-              Ganti Sandi / PIN Admin
+              Sandi Admin &amp; Presentasi
             </button>
           </div>
 
           {activeTab === 'operator' && (
             <div className="pb-2 flex items-center gap-2">
-              {isVerifiedAdminGoogle ? (
+              {hasAdminServerAccess ? (
                 <button
                   type="button"
                   disabled={loadingStatuses}
@@ -488,11 +588,11 @@ export function AdminPasswordModal({
               ) : (
                 <button
                   type="button"
-                  onClick={() => void ensureGoogleAdmin()}
+                  onClick={() => void ensureAdminServerAccess()}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#1F4E78] hover:bg-[#163A59] rounded-lg whitespace-nowrap"
                 >
                   <ShieldCheck className="w-3.5 h-3.5" />
-                  {authUser?.email ? 'Ganti ke Google Admin' : 'Hubungkan Google Admin untuk Reset'}
+                  Verifikasi Akses Admin
                 </button>
               )}
               <button
@@ -861,14 +961,72 @@ export function AdminPasswordModal({
               </div>
             </div>
           ) : (
-            <div className="max-w-lg space-y-4">
-              <div className="p-3.5 rounded-xl bg-sky-50 border border-sky-200 text-xs text-[#1F4E78] flex items-start gap-2.5">
+            <div className="max-w-2xl space-y-5">
+              <div className="p-4 rounded-xl bg-sky-50 border border-sky-200 text-xs text-[#1F4E78] flex items-start gap-2.5">
                 <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" />
-                <div className="leading-relaxed">
-                  <strong>Catatan Keamanan Admin:</strong> Akses utama database cloud tetap
-                  terlindungi oleh akun <strong>Google Admin</strong> Anda. Form di bawah ini
-                  mengubah <strong>Sandi / PIN Admin lokal</strong> untuk membuka Mode Admin di
-                  perangkat ini.
+                <div className="leading-relaxed space-y-1">
+                  <p>
+                    <strong>Login Admin Tanpa Akun Google:</strong> Atur dua sandi terpisah yang
+                    disimpan terenkripsi di server database:
+                  </p>
+                  <ul className="list-disc list-inside space-y-0.5 text-slate-700">
+                    <li>
+                      <strong>Sandi Admin Penuh:</strong> Akses penuh kelola sekolah, reset sandi
+                      operator, broadcast, chat admin, maintenance, dan export.
+                    </li>
+                    <li>
+                      <strong>Sandi Presentasi (Baca Saja):</strong> Aman untuk laptop pimpinan —
+                      bisa melihat data lengkap siswa, operator online, dan export Excel tanpa
+                      tombol ubah/hapus. Otomatis logout saat tab ditutup.
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              {/* Status Konfigurasi Saat Ini */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-semibold text-slate-500">Sandi Admin Penuh</p>
+                    <p className="text-xs font-bold text-slate-900 mt-0.5">
+                      {loadingAuthStatus
+                        ? 'Memeriksa...'
+                        : serverAuthStatus?.adminPasswordConfigured
+                          ? serverAuthStatus.envManagedAdmin
+                            ? 'Aktif (via Env Server)'
+                            : 'Aktif (Tersimpan di Server)'
+                          : 'Belum Diatur'}
+                    </p>
+                  </div>
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                      serverAuthStatus?.adminPasswordConfigured ? 'bg-emerald-500' : 'bg-amber-400'
+                    }`}
+                  />
+                </div>
+
+                <div className="p-3.5 rounded-xl border border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-semibold text-slate-500">
+                      Sandi Presentasi (Baca Saja)
+                    </p>
+                    <p className="text-xs font-bold text-slate-900 mt-0.5">
+                      {loadingAuthStatus
+                        ? 'Memeriksa...'
+                        : serverAuthStatus?.presentationPasswordConfigured
+                          ? serverAuthStatus.envManagedPresentation
+                            ? 'Aktif (via Env Server)'
+                            : 'Aktif (Tersimpan di Server)'
+                          : 'Belum Diaktifkan'}
+                    </p>
+                  </div>
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                      serverAuthStatus?.presentationPasswordConfigured
+                        ? 'bg-emerald-500'
+                        : 'bg-slate-300'
+                    }`}
+                  />
                 </div>
               </div>
 
@@ -889,63 +1047,135 @@ export function AdminPasswordModal({
                 </div>
               )}
 
-              <form onSubmit={handleChangeAdminPinSubmit} className="space-y-3.5">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Sandi / PIN Admin Lama{' '}
-                    {isVerifiedAdminGoogle && (
-                      <span className="font-normal text-slate-400">
-                        (boleh dikosongkan karena Anda sudah login Google Admin)
+              <form onSubmit={(e) => void handleSaveServerCredentials(e)} className="space-y-4">
+                <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold text-[#1F4E78] uppercase tracking-wide">
+                      1. Sandi Admin Penuh
+                    </h4>
+                    {serverAuthStatus?.envManagedAdmin && (
+                      <span className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
+                        Dikelola via variabel server
                       </span>
                     )}
-                  </label>
-                  <input
-                    type="password"
-                    required={!isVerifiedAdminGoogle}
-                    value={oldAdminPin}
-                    onChange={(e) => setOldAdminPin(e.target.value)}
-                    placeholder="Masukkan sandi/PIN lama..."
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD] outline-none"
-                  />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Sandi Admin Baru (Min. 6 Karakter)
+                      </label>
+                      <input
+                        type={showServerPass ? 'text' : 'password'}
+                        disabled={savingCredentials || Boolean(serverAuthStatus?.envManagedAdmin)}
+                        value={newAdminPass}
+                        onChange={(e) => setNewAdminPass(e.target.value)}
+                        placeholder="Kosongkan jika tidak ingin mengubah..."
+                        className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD] outline-none disabled:bg-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Konfirmasi Sandi Admin Baru
+                      </label>
+                      <input
+                        type={showServerPass ? 'text' : 'password'}
+                        disabled={savingCredentials || Boolean(serverAuthStatus?.envManagedAdmin)}
+                        value={confirmAdminPass}
+                        onChange={(e) => setConfirmAdminPass(e.target.value)}
+                        placeholder="Ulangi sandi admin baru..."
+                        className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD] outline-none disabled:bg-slate-100"
+                      />
+                    </div>
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Sandi / PIN Admin Baru (minimal 4 karakter)
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={4}
-                    value={newAdminPin}
-                    onChange={(e) => setNewAdminPin(e.target.value)}
-                    placeholder="Masukkan sandi/PIN baru..."
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD] outline-none"
-                  />
+                <div className="p-4 rounded-xl border border-slate-200 bg-white space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold text-amber-800 uppercase tracking-wide">
+                      2. Sandi Presentasi / Pimpinan (Baca Saja)
+                    </h4>
+                    {serverAuthStatus?.envManagedPresentation ? (
+                      <span className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
+                        Dikelola via variabel server
+                      </span>
+                    ) : (
+                      serverAuthStatus?.presentationPasswordConfigured && (
+                        <button
+                          type="button"
+                          disabled={savingCredentials}
+                          onClick={() => void handleClearPresentationPassword()}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-md"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          Nonaktifkan Sandi Presentasi
+                        </button>
+                      )
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Sandi Presentasi Baru (Min. 6 Karakter)
+                      </label>
+                      <input
+                        type={showServerPass ? 'text' : 'password'}
+                        disabled={
+                          savingCredentials || Boolean(serverAuthStatus?.envManagedPresentation)
+                        }
+                        value={newPresentationPass}
+                        onChange={(e) => setNewPresentationPass(e.target.value)}
+                        placeholder="Buat sandi khusus presentasi (berbeda)..."
+                        className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD] outline-none disabled:bg-slate-100"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Konfirmasi Sandi Presentasi Baru
+                      </label>
+                      <input
+                        type={showServerPass ? 'text' : 'password'}
+                        disabled={
+                          savingCredentials || Boolean(serverAuthStatus?.envManagedPresentation)
+                        }
+                        value={confirmPresentationPass}
+                        onChange={(e) => setConfirmPresentationPass(e.target.value)}
+                        placeholder="Ulangi sandi presentasi baru..."
+                        className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD] outline-none disabled:bg-slate-100"
+                      />
+                    </div>
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Konfirmasi Sandi / PIN Admin Baru
-                  </label>
-                  <input
-                    type="password"
-                    required
-                    minLength={4}
-                    value={confirmAdminPin}
-                    onChange={(e) => setConfirmAdminPin(e.target.value)}
-                    placeholder="Ulangi sandi/PIN baru..."
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD] outline-none"
-                  />
-                </div>
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowServerPass((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-slate-900"
+                  >
+                    {showServerPass ? (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5" />
+                        Sembunyikan sandi
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3.5 h-3.5" />
+                        Tampilkan sandi
+                      </>
+                    )}
+                  </button>
 
-                <div className="pt-1">
                   <button
                     type="submit"
-                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-lg shadow-xs"
+                    disabled={savingCredentials}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] disabled:opacity-60 rounded-lg shadow-xs"
                   >
-                    <KeyRound className="w-4 h-4" />
-                    Simpan Sandi / PIN Admin Baru
+                    {savingCredentials ? (
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                    ) : (
+                      <KeyRound className="w-4 h-4" />
+                    )}
+                    {savingCredentials ? 'Menyimpan...' : 'Simpan Pengaturan Sandi'}
                   </button>
                 </div>
               </form>

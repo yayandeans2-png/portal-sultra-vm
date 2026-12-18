@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   AlertCircle,
@@ -18,13 +18,17 @@ import {
   Wrench,
 } from 'lucide-react';
 import { BOOTSTRAPPED_ADMIN_EMAIL, isVerifiedAdminGoogleUser } from '../../firebase';
+import { ClientAdminRole } from '../../services/portalApiClient';
 import { AnnouncementTicker } from './AnnouncementTicker';
 import { NormalizedMasterSchool } from '../../types/portal';
 import {
+  AdminAuthStatus,
   AnnouncementConfig,
+  fetchAdminAuthStatus,
+  loginWithAdminPassword,
   MaintenanceConfig,
   OperatorSession,
-  verifyAdminPin,
+  setupInitialAdminCredentials,
   verifyOperatorLogin,
 } from '../../services/portalDataService';
 
@@ -33,7 +37,7 @@ interface LoginOperatorPageProps {
   maintenance: MaintenanceConfig;
   announcement: AnnouncementConfig;
   onOperatorLoggedIn: (session: OperatorSession, isDefaultPassword: boolean) => void;
-  onAdminLoggedIn: () => void;
+  onAdminLoggedIn: (role?: ClientAdminRole) => void;
   onSignInGoogle: () => Promise<User | null>;
   onNavigateDashboard: () => void;
   onOpenChat: () => void;
@@ -59,10 +63,35 @@ export function LoginOperatorPage({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [notRegisteredError, setNotRegisteredError] = useState(false);
 
-  // Form Login Admin
+  // Form Login Admin / Presentasi
   const [adminPinInput, setAdminPinInput] = useState('');
+  const [showAdminPass, setShowAdminPass] = useState(false);
   const [adminBusy, setAdminBusy] = useState(false);
   const [adminError, setAdminError] = useState<string | null>(null);
+  const [adminAuthStatus, setAdminAuthStatus] = useState<AdminAuthStatus | null>(null);
+  const [loadingAdminStatus, setLoadingAdminStatus] = useState(false);
+  const [setupAdminPass, setSetupAdminPass] = useState('');
+  const [setupAdminConfirm, setSetupAdminConfirm] = useState('');
+  const [setupPresentationPass, setSetupPresentationPass] = useState('');
+
+  useEffect(() => {
+    if (mode !== 'admin') return;
+    let cancelled = false;
+    setLoadingAdminStatus(true);
+    void fetchAdminAuthStatus()
+      .then((status) => {
+        if (!cancelled) setAdminAuthStatus(status);
+      })
+      .catch(() => {
+        // Biarkan form login tetap bisa digunakan
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingAdminStatus(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode]);
 
   const matchedMaster = useMemo(() => {
     const clean = npsnInput.replace(/\D/g, '');
@@ -100,7 +129,7 @@ export function LoginOperatorPage({
     try {
       const signed = await onSignInGoogle();
       if (isVerifiedAdminGoogleUser(signed)) {
-        onAdminLoggedIn();
+        onAdminLoggedIn('admin');
       } else {
         setAdminError(
           `Akun Google yang dipilih bukan akun Admin Dinas (${BOOTSTRAPPED_ADMIN_EMAIL}).`
@@ -115,14 +144,69 @@ export function LoginOperatorPage({
     }
   };
 
-  const handleAdminPinSubmit = (e: React.FormEvent) => {
+  const handleAdminPinSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAdminError(null);
-    if (verifyAdminPin(adminPinInput)) {
-      setAdminPinInput('');
-      onAdminLoggedIn();
-    } else {
-      setAdminError('PIN / Sandi Admin tidak sesuai.');
+    if (!adminPinInput.trim()) {
+      setAdminError('Masukkan Sandi Admin atau Sandi Presentasi terlebih dahulu.');
+      return;
+    }
+    setAdminBusy(true);
+    try {
+      const res = await loginWithAdminPassword(adminPinInput, 'auto');
+      if (res.ok && res.role) {
+        setAdminPinInput('');
+        onAdminLoggedIn(res.role);
+      } else {
+        if (res.code === 'ADMIN_PASSWORD_NOT_CONFIGURED') {
+          const fresh = await fetchAdminAuthStatus().catch(() => null);
+          if (fresh) setAdminAuthStatus(fresh);
+        }
+        setAdminError(res.error || 'Sandi Admin / Presentasi tidak sesuai.');
+      }
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const handleInitialAdminSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminError(null);
+    const cleanAdmin = setupAdminPass.trim();
+    const cleanPres = setupPresentationPass.trim();
+    if (cleanAdmin.length < 6) {
+      setAdminError('Sandi Admin Penuh minimal 6 karakter.');
+      return;
+    }
+    if (cleanAdmin !== setupAdminConfirm.trim()) {
+      setAdminError('Konfirmasi Sandi Admin Penuh tidak cocok.');
+      return;
+    }
+    if (cleanPres && cleanPres.length < 6) {
+      setAdminError('Sandi Presentasi minimal 6 karakter (atau kosongkan jika belum diperlukan).');
+      return;
+    }
+    if (cleanPres && cleanPres === cleanAdmin) {
+      setAdminError('Sandi Presentasi harus berbeda dengan Sandi Admin Penuh.');
+      return;
+    }
+
+    setAdminBusy(true);
+    try {
+      const res = await setupInitialAdminCredentials({
+        adminPassword: cleanAdmin,
+        presentationPassword: cleanPres || undefined,
+      });
+      if (res.ok) {
+        setSetupAdminPass('');
+        setSetupAdminConfirm('');
+        setSetupPresentationPass('');
+        onAdminLoggedIn('admin');
+      } else {
+        setAdminError(res.error || 'Gagal menyimpan pengaturan sandi awal.');
+      }
+    } finally {
+      setAdminBusy(false);
     }
   };
 
@@ -573,14 +657,15 @@ export function LoginOperatorPage({
               </form>
               )
             ) : (
-              <div className="space-y-5">
+              <div className="space-y-4">
                 <div>
                   <h2 className="text-lg sm:text-xl font-bold text-slate-900">
-                    Masuk Admin Dinas Pendidikan
+                    Masuk Admin &amp; Mode Presentasi
                   </h2>
                   <p className="text-xs sm:text-sm text-slate-500 mt-1">
-                    Kelola rekap provinsi, sinkronisasi Google Sheets, daftar akun operator, mode
-                    maintenance, dan reset sandi sekolah.
+                    Masuk tanpa akun Google menggunakan <strong>Sandi Admin Penuh</strong> (kelola
+                    data &amp; operator) atau <strong>Sandi Presentasi</strong> (baca saja, aman di
+                    laptop pimpinan).
                   </p>
                 </div>
 
@@ -601,11 +686,170 @@ export function LoginOperatorPage({
                   </div>
                 )}
 
+                {loadingAdminStatus ? (
+                  <div className="py-8 text-center text-xs text-slate-500 flex items-center justify-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#1F4E78]" />
+                    Memeriksa konfigurasi keamanan server...
+                  </div>
+                ) : adminAuthStatus?.requiresInitialSetup ? (
+                  <form onSubmit={(e) => void handleInitialAdminSetup(e)} className="space-y-3">
+                    <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#1F4E78] leading-relaxed">
+                      <strong>Pengaturan Sandi Pertama Kali:</strong> Buat Sandi Admin Penuh dan
+                      (opsional) Sandi Presentasi. Sandi akan dienkripsi aman di server.
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="setup-admin-pass-page"
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
+                        Sandi Admin Penuh (Min. 6 Karakter)
+                      </label>
+                      <input
+                        id="setup-admin-pass-page"
+                        type={showAdminPass ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={setupAdminPass}
+                        onChange={(e) => {
+                          setSetupAdminPass(e.target.value);
+                          setAdminError(null);
+                        }}
+                        placeholder="Buat sandi admin penuh..."
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="setup-admin-confirm-page"
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
+                        Ulangi Sandi Admin Penuh
+                      </label>
+                      <input
+                        id="setup-admin-confirm-page"
+                        type={showAdminPass ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        value={setupAdminConfirm}
+                        onChange={(e) => {
+                          setSetupAdminConfirm(e.target.value);
+                          setAdminError(null);
+                        }}
+                        placeholder="Ketik ulang sandi admin penuh..."
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD]"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="setup-presentation-pass-page"
+                        className="block text-xs font-semibold text-slate-700 mb-1"
+                      >
+                        Sandi Presentasi / Pimpinan — Baca Saja (Opsional)
+                      </label>
+                      <input
+                        id="setup-presentation-pass-page"
+                        type={showAdminPass ? 'text' : 'password'}
+                        value={setupPresentationPass}
+                        onChange={(e) => {
+                          setSetupPresentationPass(e.target.value);
+                          setAdminError(null);
+                        }}
+                        placeholder="Buat sandi khusus presentasi (berbeda dari admin)..."
+                        className="w-full px-3.5 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD]"
+                      />
+                    </div>
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-600 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={showAdminPass}
+                        onChange={(e) => setShowAdminPass(e.target.checked)}
+                        className="rounded border-slate-300"
+                      />
+                      Tampilkan sandi
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={adminBusy}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#1F4E78] hover:bg-[#163A59] disabled:opacity-60 rounded-xl shadow-sm transition-colors"
+                    >
+                      {adminBusy ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <KeyRound className="w-4 h-4" />
+                      )}
+                      {adminBusy ? 'Menyimpan...' : 'Simpan Sandi & Masuk Admin'}
+                    </button>
+                  </form>
+                ) : (
+                  <form onSubmit={(e) => void handleAdminPinSubmit(e)} className="space-y-3.5">
+                    <div>
+                      <label
+                        htmlFor="login-admin-pin"
+                        className="block text-xs font-semibold text-slate-700 mb-1.5"
+                      >
+                        Sandi Admin Penuh / Sandi Presentasi
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="login-admin-pin"
+                          type={showAdminPass ? 'text' : 'password'}
+                          required
+                          autoComplete="current-password"
+                          value={adminPinInput}
+                          onChange={(e) => {
+                            setAdminPinInput(e.target.value);
+                            setAdminError(null);
+                          }}
+                          placeholder="Masukkan Sandi Admin atau Sandi Presentasi..."
+                          className="w-full pl-3.5 pr-11 py-2.5 text-sm bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowAdminPass((v) => !v)}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 p-1"
+                          aria-label={showAdminPass ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
+                        >
+                          {showAdminPass ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-1.5 leading-relaxed">
+                        Sistem otomatis mengenali apakah sandi yang dimasukkan adalah{' '}
+                        <strong>Admin Penuh</strong> atau <strong>Mode Presentasi (Baca Saja)</strong>.
+                        Sesi sandi otomatis berakhir saat tab browser ditutup.
+                      </p>
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={adminBusy}
+                      className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#1F4E78] hover:bg-[#163A59] disabled:opacity-60 rounded-xl shadow-sm transition-colors"
+                    >
+                      {adminBusy ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <KeyRound className="w-4 h-4" />
+                      )}
+                      {adminBusy ? 'Memverifikasi Sandi...' : 'Masuk dengan Sandi'}
+                    </button>
+                  </form>
+                )}
+
+                <div className="relative flex items-center py-1">
+                  <div className="flex-grow border-t border-slate-200" />
+                  <span className="px-3 text-[11px] font-medium text-slate-400">
+                    opsi alternatif (untuk Sync Google Sheets)
+                  </span>
+                  <div className="flex-grow border-t border-slate-200" />
+                </div>
+
                 <button
                   type="button"
                   disabled={adminBusy}
                   onClick={() => void handleAdminGoogleLogin()}
-                  className="w-full inline-flex items-center justify-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-[#1F4E78] hover:bg-[#163A59] disabled:opacity-60 rounded-xl shadow-sm transition-colors"
+                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#1F4E78] bg-slate-100 hover:bg-slate-200 disabled:opacity-60 rounded-xl transition-colors"
                 >
                   {adminBusy ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -614,44 +858,6 @@ export function LoginOperatorPage({
                   )}
                   {adminBusy ? 'Menghubungkan Google Admin...' : 'Masuk dengan Akun Google Admin'}
                 </button>
-
-                <div className="relative flex items-center py-1">
-                  <div className="flex-grow border-t border-slate-200" />
-                  <span className="px-3 text-[11px] font-medium text-slate-400">
-                    atau gunakan PIN Admin
-                  </span>
-                  <div className="flex-grow border-t border-slate-200" />
-                </div>
-
-                <form onSubmit={handleAdminPinSubmit} className="space-y-3">
-                  <div>
-                    <label
-                      htmlFor="login-admin-pin"
-                      className="block text-xs font-semibold text-slate-700 mb-1.5"
-                    >
-                      Sandi / PIN Admin
-                    </label>
-                    <input
-                      id="login-admin-pin"
-                      type="password"
-                      required
-                      value={adminPinInput}
-                      onChange={(e) => {
-                        setAdminPinInput(e.target.value);
-                        setAdminError(null);
-                      }}
-                      placeholder="Masukkan PIN Admin..."
-                      className="w-full px-3.5 py-2.5 text-sm font-mono bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#0D6EFD]/30 focus:border-[#0D6EFD]"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold text-[#1F4E78] bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors"
-                  >
-                    <KeyRound className="w-4 h-4" />
-                    Masuk dengan PIN Admin
-                  </button>
-                </form>
               </div>
             )}
           </div>

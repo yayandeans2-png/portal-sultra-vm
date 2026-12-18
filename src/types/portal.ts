@@ -286,6 +286,8 @@ export interface RekapSiswaSummary {
   siswaL: number;
   siswaP: number;
   siswaMampu: number;
+  mampuBantuan?: number;
+  mampuTidak?: number;
   kurangMampuPip: number;
   kurangMampuKip: number;
   kurangMampuBelum: number;
@@ -367,6 +369,8 @@ export function computeRekapSiswa(siswa: SiswaIndividuRow[]): RekapSiswaSummary 
   let siswaL = 0;
   let siswaP = 0;
   let siswaMampu = 0;
+  let mampuBantuan = 0;
+  let mampuTidak = 0;
   let kurangMampuPip = 0;
   let kurangMampuKip = 0;
   let kurangMampuBelum = 0;
@@ -381,6 +385,8 @@ export function computeRekapSiswa(siswa: SiswaIndividuRow[]): RekapSiswaSummary 
       else kurangMampuBelum += 1;
     } else {
       siswaMampu += 1;
+      if (s.statusBantuan === 'PIP' || s.statusBantuan === 'KIP') mampuBantuan += 1;
+      else mampuTidak += 1;
     }
   }
 
@@ -389,6 +395,8 @@ export function computeRekapSiswa(siswa: SiswaIndividuRow[]): RekapSiswaSummary 
     siswaL,
     siswaP,
     siswaMampu,
+    mampuBantuan,
+    mampuTidak,
     kurangMampuPip,
     kurangMampuKip,
     kurangMampuBelum,
