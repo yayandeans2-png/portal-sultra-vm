@@ -44,7 +44,7 @@ Ganti isi `NEON_DATABASE_URL` dengan **Pooled connection string** dari console.n
 ## 4. Install Dependensi, Build, dan Jalankan dengan PM2
 ```bash
 cd /var/www/portal-sultra
-npm install
+npm install --legacy-peer-deps
 npm run build
 pm2 start deploy/ecosystem.config.cjs
 pm2 save
@@ -78,11 +78,19 @@ Sekarang aplikasi sudah bisa dibuka di `http://157.20.97.27`.
    ```
 3. **Penting untuk Login Google Admin:** Buka **Firebase Console → Authentication → Settings → Authorized domains**, lalu tambahkan domain Anda (mis. `portal.namadomain.id` dan/atau `157.20.97.27`).
 
-## 7. Cara Update Aplikasi di Masa Depan
+## 7. Auto-Deploy Otomatis via GitHub Actions (Tanpa Terminal)
+Workflow `.github/workflows/deploy-vps.yml` sudah tersedia. Cukup tambahkan **Repository Secrets** berikut sekali saja di GitHub (**Settings → Secrets and variables → Actions → New repository secret**):
+- `VPS_HOST` = `157.20.97.27`
+- `VPS_USER` = `neon`
+- `VPS_SSH_KEY` = isi private key SSH dari VPS *(atau gunakan `VPS_PASSWORD` berisi password VPS jika tidak memakai SSH key)*
+
+Setelah itu, setiap kali Anda push ke branch `main` dari AI Studio, VPS akan otomatis menarik kode baru, build, dan me-restart PM2 sendiri.
+
+## 8. Cara Update Manual di Terminal (Opsional)
 ```bash
 cd /var/www/portal-sultra
 git pull
-npm install
+npm install --legacy-peer-deps
 npm run build
 pm2 restart portal-sultra
 ```

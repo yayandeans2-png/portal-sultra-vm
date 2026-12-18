@@ -1,0 +1,57 @@
+name: Auto-Deploy ke VPS IDCloudHost
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-portal-sultra-vps
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & Restart Portal di VPS
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy via SSH ke VPS IDCloudHost
+        uses: appleboy/ssh-action@v1.2.2
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          password: ${{ secrets.VPS_PASSWORD }}
+          port: 22
+          script_stop: true
+          command_timeout: 10m
+          script: |
+            set -euo pipefail
+            export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+
+            cd /var/www/portal-sultra
+            echo "=== [1/4] Tarik kode terbaru dari GitHub (branch main) ==="
+            git fetch origin main
+            git reset --hard origin/main
+
+            echo "=== [2/4] Install dependensi ==="
+            npm install --legacy-peer-deps --no-audit --no-fund
+
+            echo "=== [3/4] Build produksi (Vite) ==="
+            npm run build
+
+            echo "=== [4/4] Restart server PM2 & cek kesehatan API ==="
+            if pm2 describe portal-sultra >/dev/null 2>&1; then
+              pm2 restart portal-sultra --update-env
+            else
+              pm2 start deploy/ecosystem.config.cjs
+            fi
+            pm2 save
+
+            sleep 2
+            curl -fsS http://127.0.0.1:3000/api/health
+            echo ""
+            echo "=== Auto-Deploy VPS Selesai! ==="
