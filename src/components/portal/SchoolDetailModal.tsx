@@ -67,6 +67,59 @@ export function SchoolDetailModal({
       | null;
     dir: 'asc' | 'desc';
   }>({ key: null, dir: 'asc' });
+  const [gedungSort, setGedungSort] = useState<{
+    key:
+      | 'jenisRuang'
+      | 'baik'
+      | 'rusakRingan'
+      | 'rusakSedang'
+      | 'rusakBerat'
+      | 'total'
+      | 'keterangan'
+      | 'foto'
+      | null;
+    dir: 'asc' | 'desc';
+  }>({ key: null, dir: 'asc' });
+  const [peralatanSort, setPeralatanSort] = useState<{
+    key:
+      | 'sumberTabel'
+      | 'ruangInduk'
+      | 'kelompokKeahlian'
+      | 'namaPeralatan'
+      | 'baik'
+      | 'rusakSedang'
+      | 'rusakBerat'
+      | 'jumlah'
+      | 'keterangan'
+      | null;
+    dir: 'asc' | 'desc';
+  }>({ key: null, dir: 'asc' });
+  const [usulanSort, setUsulanSort] = useState<{
+    key:
+      | 'kelompok'
+      | 'ruangPenggunaan'
+      | 'namaBarang'
+      | 'spesifikasi'
+      | 'butuh'
+      | 'tersedia'
+      | 'kurang'
+      | 'prioritas'
+      | 'alasan'
+      | null;
+    dir: 'asc' | 'desc';
+  }>({ key: null, dir: 'asc' });
+  const [ekskulSort, setEkskulSort] = useState<{
+    key:
+      | 'namaEkskul'
+      | 'sarprasTersedia'
+      | 'jumlahAda'
+      | 'kondisi'
+      | 'kebutuhanBelumTerpenuhi'
+      | 'jumlahButuh'
+      | 'tindakLanjut'
+      | null;
+    dir: 'asc' | 'desc';
+  }>({ key: null, dir: 'asc' });
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [loadedStudents, setLoadedStudents] = useState<SiswaIndividuRow[] | null>(null);
@@ -79,6 +132,10 @@ export function SchoolDetailModal({
     setConfirmDeleteOpen(false);
     setStudentQuery('');
     setStudentSort({ key: null, dir: 'asc' });
+    setGedungSort({ key: null, dir: 'asc' });
+    setPeralatanSort({ key: null, dir: 'asc' });
+    setUsulanSort({ key: null, dir: 'asc' });
+    setEkskulSort({ key: null, dir: 'asc' });
     setLoadedStudents(null);
     setPrivateOp(null);
     setCopiedNpsn(false);
@@ -179,6 +236,17 @@ export function SchoolDetailModal({
     );
   };
 
+  const renderSortIcon = (activeKey: string | null, dir: 'asc' | 'desc', colKey: string) => {
+    if (activeKey !== colKey) {
+      return <ArrowUpDown className="w-3 h-3 opacity-70 inline-block ml-1 shrink-0 align-middle" />;
+    }
+    return dir === 'asc' ? (
+      <ArrowUp className="w-3 h-3 text-amber-300 inline-block ml-1 shrink-0 align-middle" />
+    ) : (
+      <ArrowDown className="w-3 h-3 text-amber-300 inline-block ml-1 shrink-0 align-middle" />
+    );
+  };
+
   const renderStudentSortIcon = (
     key:
       | 'nisn'
@@ -188,14 +256,82 @@ export function SchoolDetailModal({
       | 'kelas'
       | 'statusKeluarga'
       | 'statusBantuan'
+  ) => renderSortIcon(studentSort.key, studentSort.dir, key);
+
+  const toggleGedungSort = (
+    key:
+      | 'jenisRuang'
+      | 'baik'
+      | 'rusakRingan'
+      | 'rusakSedang'
+      | 'rusakBerat'
+      | 'total'
+      | 'keterangan'
+      | 'foto',
+    defaultDir: 'asc' | 'desc' = 'asc'
   ) => {
-    if (studentSort.key !== key) {
-      return <ArrowUpDown className="w-3 h-3 opacity-70 inline-block ml-1 shrink-0 align-middle" />;
-    }
-    return studentSort.dir === 'asc' ? (
-      <ArrowUp className="w-3 h-3 text-amber-300 inline-block ml-1 shrink-0 align-middle" />
-    ) : (
-      <ArrowDown className="w-3 h-3 text-amber-300 inline-block ml-1 shrink-0 align-middle" />
+    setGedungSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: defaultDir }
+    );
+  };
+
+  const togglePeralatanSort = (
+    key:
+      | 'sumberTabel'
+      | 'ruangInduk'
+      | 'kelompokKeahlian'
+      | 'namaPeralatan'
+      | 'baik'
+      | 'rusakSedang'
+      | 'rusakBerat'
+      | 'jumlah'
+      | 'keterangan',
+    defaultDir: 'asc' | 'desc' = 'asc'
+  ) => {
+    setPeralatanSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: defaultDir }
+    );
+  };
+
+  const toggleUsulanSort = (
+    key:
+      | 'kelompok'
+      | 'ruangPenggunaan'
+      | 'namaBarang'
+      | 'spesifikasi'
+      | 'butuh'
+      | 'tersedia'
+      | 'kurang'
+      | 'prioritas'
+      | 'alasan',
+    defaultDir: 'asc' | 'desc' = 'asc'
+  ) => {
+    setUsulanSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: defaultDir }
+    );
+  };
+
+  const toggleEkskulSort = (
+    key:
+      | 'namaEkskul'
+      | 'sarprasTersedia'
+      | 'jumlahAda'
+      | 'kondisi'
+      | 'kebutuhanBelumTerpenuhi'
+      | 'jumlahButuh'
+      | 'tindakLanjut',
+    defaultDir: 'asc' | 'desc' = 'asc'
+  ) => {
+    setEkskulSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: defaultDir }
     );
   };
 
@@ -217,6 +353,101 @@ export function SchoolDetailModal({
       String(a[key] || '').localeCompare(String(b[key] || ''), 'id', { numeric: true }) * mult
     );
   }, [record, effectiveStudents, studentQuery, studentSort]);
+
+  const sortedGedung = useMemo(() => {
+    if (!record) return [];
+    const base = record.gedung.filter(
+      (g) =>
+        g.baik + g.rusakRingan + g.rusakSedang + g.rusakBerat > 0 ||
+        g.keterangan.trim() !== '' ||
+        (g.linkFotoGdrive || '').trim() !== ''
+    );
+    if (!gedungSort.key) return base;
+    const key = gedungSort.key;
+    const mult = gedungSort.dir === 'asc' ? 1 : -1;
+    return [...base].sort((a, b) => {
+      if (key === 'baik' || key === 'rusakRingan' || key === 'rusakSedang' || key === 'rusakBerat') {
+        return (a[key] - b[key]) * mult;
+      }
+      if (key === 'total') {
+        const totA = a.baik + a.rusakRingan + a.rusakSedang + a.rusakBerat;
+        const totB = b.baik + b.rusakRingan + b.rusakSedang + b.rusakBerat;
+        return (totA - totB) * mult;
+      }
+      if (key === 'foto') {
+        const fa = (a.linkFotoGdrive || '').trim();
+        const fb = (b.linkFotoGdrive || '').trim();
+        const hasDiff = (fa ? 1 : 0) - (fb ? 1 : 0);
+        if (hasDiff !== 0) return hasDiff * mult;
+        return fa.localeCompare(fb, 'id', { numeric: true }) * mult;
+      }
+      return String(a[key] || '').localeCompare(String(b[key] || ''), 'id', { numeric: true }) * mult;
+    });
+  }, [record, gedungSort]);
+
+  const sortedPeralatan = useMemo(() => {
+    if (!record) return [];
+    const base = record.peralatan;
+    if (!peralatanSort.key) return base;
+    const key = peralatanSort.key;
+    const mult = peralatanSort.dir === 'asc' ? 1 : -1;
+    return [...base].sort((a, b) => {
+      if (key === 'baik' || key === 'rusakSedang' || key === 'rusakBerat') {
+        return (a[key] - b[key]) * mult;
+      }
+      if (key === 'jumlah') {
+        const jA = a.baik + a.rusakSedang + a.rusakBerat;
+        const jB = b.baik + b.rusakSedang + b.rusakBerat;
+        return (jA - jB) * mult;
+      }
+      return String(a[key] || '').localeCompare(String(b[key] || ''), 'id', { numeric: true }) * mult;
+    });
+  }, [record, peralatanSort]);
+
+  const sortedUsulan = useMemo(() => {
+    if (!record) return [];
+    const base = record.usulan;
+    if (!usulanSort.key) return base;
+    const key = usulanSort.key;
+    const mult = usulanSort.dir === 'asc' ? 1 : -1;
+    const prioritasRank = (p: string) => {
+      const low = p.toLowerCase();
+      if (low.includes('tinggi')) return 3;
+      if (low.includes('sedang')) return 2;
+      if (low.includes('rendah')) return 1;
+      return 0;
+    };
+    return [...base].sort((a, b) => {
+      if (key === 'butuh' || key === 'tersedia') {
+        return (a[key] - b[key]) * mult;
+      }
+      if (key === 'kurang') {
+        const kA = Math.max(0, a.butuh - a.tersedia);
+        const kB = Math.max(0, b.butuh - b.tersedia);
+        return (kA - kB) * mult;
+      }
+      if (key === 'prioritas') {
+        const diff = prioritasRank(a.prioritas) - prioritasRank(b.prioritas);
+        if (diff !== 0) return diff * mult;
+        return a.prioritas.localeCompare(b.prioritas, 'id') * mult;
+      }
+      return String(a[key] || '').localeCompare(String(b[key] || ''), 'id', { numeric: true }) * mult;
+    });
+  }, [record, usulanSort]);
+
+  const sortedEkskul = useMemo(() => {
+    if (!record) return [];
+    const base = record.ekskul;
+    if (!ekskulSort.key) return base;
+    const key = ekskulSort.key;
+    const mult = ekskulSort.dir === 'asc' ? 1 : -1;
+    return [...base].sort((a, b) => {
+      if (key === 'jumlahAda' || key === 'jumlahButuh') {
+        return (a[key] - b[key]) * mult;
+      }
+      return String(a[key] || '').localeCompare(String(b[key] || ''), 'id', { numeric: true }) * mult;
+    });
+  }, [record, ekskulSort]);
 
   if (!record || !stats) return null;
 
@@ -369,7 +600,13 @@ export function SchoolDetailModal({
         </div>
 
         {/* Content Body */}
-        <div className="p-5 overflow-auto flex-1 bg-white">
+        <div
+          className={`p-5 flex-1 min-h-0 bg-white ${
+            subTab === 'identitas' || subTab === 'rekapSiswa'
+              ? 'overflow-auto'
+              : 'flex flex-col overflow-hidden'
+          }`}
+        >
           {/* 1. IDENTITAS & SARANA */}
           {subTab === 'identitas' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
@@ -568,8 +805,8 @@ export function SchoolDetailModal({
 
           {/* 3. SISWA INDIVIDU (ADMIN DINAS) */}
           {subTab === 'siswa' && isAdmin && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-col gap-3 flex-1 min-h-0">
+              <div className="flex items-center justify-between gap-3 shrink-0">
                 <p className="text-xs text-slate-600">
                   {loadingStudents
                     ? 'Memuat daftar siswa individu dari database cloud...'
@@ -588,9 +825,9 @@ export function SchoolDetailModal({
                   />
                 </div>
               </div>
-              <div className="border border-slate-200 rounded-xl overflow-hidden">
+              <div className="flex-1 min-h-0 border border-slate-200 rounded-xl overflow-auto">
                 <table className="w-full text-left border-collapse text-xs">
-                  <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
+                  <thead className="bg-[#1F4E78] text-white sticky top-0 z-10 shadow-xs">
                     <tr>
                       <th className="py-2 px-3 w-10 text-center">No</th>
                       <th
@@ -694,29 +931,69 @@ export function SchoolDetailModal({
 
           {/* 4. GEDUNG / RUANG */}
           {subTab === 'gedung' && (
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="flex-1 min-h-0 border border-slate-200 rounded-xl overflow-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
+                <thead className="bg-[#1F4E78] text-white sticky top-0 z-10 shadow-xs">
                   <tr>
-                    <th className="py-2.5 px-3">Jenis Gedung / Ruang</th>
-                    <th className="py-2.5 px-3 text-right">Baik</th>
-                    <th className="py-2.5 px-3 text-right">R. Ringan</th>
-                    <th className="py-2.5 px-3 text-right">R. Sedang</th>
-                    <th className="py-2.5 px-3 text-right">R. Berat</th>
-                    <th className="py-2.5 px-3 text-right">Total</th>
-                    <th className="py-2.5 px-3">Keterangan</th>
-                    <th className="py-2.5 px-3">Foto</th>
+                    <th
+                      onClick={() => toggleGedungSort('jenisRuang', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Jenis Gedung / Ruang {renderSortIcon(gedungSort.key, gedungSort.dir, 'jenisRuang')}
+                    </th>
+                    <th
+                      onClick={() => toggleGedungSort('baik', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Baik {renderSortIcon(gedungSort.key, gedungSort.dir, 'baik')}
+                    </th>
+                    <th
+                      onClick={() => toggleGedungSort('rusakRingan', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      R. Ringan {renderSortIcon(gedungSort.key, gedungSort.dir, 'rusakRingan')}
+                    </th>
+                    <th
+                      onClick={() => toggleGedungSort('rusakSedang', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      R. Sedang {renderSortIcon(gedungSort.key, gedungSort.dir, 'rusakSedang')}
+                    </th>
+                    <th
+                      onClick={() => toggleGedungSort('rusakBerat', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      R. Berat {renderSortIcon(gedungSort.key, gedungSort.dir, 'rusakBerat')}
+                    </th>
+                    <th
+                      onClick={() => toggleGedungSort('total', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Total {renderSortIcon(gedungSort.key, gedungSort.dir, 'total')}
+                    </th>
+                    <th
+                      onClick={() => toggleGedungSort('keterangan', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Keterangan {renderSortIcon(gedungSort.key, gedungSort.dir, 'keterangan')}
+                    </th>
+                    <th
+                      onClick={() => toggleGedungSort('foto', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Foto {renderSortIcon(gedungSort.key, gedungSort.dir, 'foto')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {record.gedung
-                    .filter(
-                      (g) =>
-                        g.baik + g.rusakRingan + g.rusakSedang + g.rusakBerat > 0 ||
-                        g.keterangan.trim() !== '' ||
-                        (g.linkFotoGdrive || '').trim() !== ''
-                    )
-                    .map((g) => {
+                  {sortedGedung.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-slate-500">
+                        Belum ada data gedung/ruang.
+                      </td>
+                    </tr>
+                  ) : (
+                    sortedGedung.map((g) => {
                       const tot = g.baik + g.rusakRingan + g.rusakSedang + g.rusakBerat;
                       const trimmedDrive = (g.linkFotoGdrive || '').trim();
                       const safeHref = /^https?:\/\//i.test(trimmedDrive) ? trimmedDrive : null;
@@ -757,7 +1034,8 @@ export function SchoolDetailModal({
                           </td>
                         </tr>
                       );
-                    })}
+                    })
+                  )}
                 </tbody>
               </table>
             </div>
@@ -765,30 +1043,75 @@ export function SchoolDetailModal({
 
           {/* 5. PERALATAN */}
           {subTab === 'peralatan' && (
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="flex-1 min-h-0 border border-slate-200 rounded-xl overflow-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
+                <thead className="bg-[#1F4E78] text-white sticky top-0 z-10 shadow-xs">
                   <tr>
-                    <th className="py-2.5 px-3">Sumber</th>
-                    <th className="py-2.5 px-3">Ruang Induk / RPS</th>
-                    <th className="py-2.5 px-3">Kelompok / Keahlian</th>
-                    <th className="py-2.5 px-3">Nama Peralatan</th>
-                    <th className="py-2.5 px-3 text-right">Baik</th>
-                    <th className="py-2.5 px-3 text-right">R. Sedang</th>
-                    <th className="py-2.5 px-3 text-right">R. Berat</th>
-                    <th className="py-2.5 px-3 text-right">Jumlah</th>
-                    <th className="py-2.5 px-3">Keterangan</th>
+                    <th
+                      onClick={() => togglePeralatanSort('sumberTabel', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Sumber {renderSortIcon(peralatanSort.key, peralatanSort.dir, 'sumberTabel')}
+                    </th>
+                    <th
+                      onClick={() => togglePeralatanSort('ruangInduk', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Ruang Induk / RPS {renderSortIcon(peralatanSort.key, peralatanSort.dir, 'ruangInduk')}
+                    </th>
+                    <th
+                      onClick={() => togglePeralatanSort('kelompokKeahlian', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Kelompok / Keahlian {renderSortIcon(peralatanSort.key, peralatanSort.dir, 'kelompokKeahlian')}
+                    </th>
+                    <th
+                      onClick={() => togglePeralatanSort('namaPeralatan', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Nama Peralatan {renderSortIcon(peralatanSort.key, peralatanSort.dir, 'namaPeralatan')}
+                    </th>
+                    <th
+                      onClick={() => togglePeralatanSort('baik', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Baik {renderSortIcon(peralatanSort.key, peralatanSort.dir, 'baik')}
+                    </th>
+                    <th
+                      onClick={() => togglePeralatanSort('rusakSedang', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      R. Sedang {renderSortIcon(peralatanSort.key, peralatanSort.dir, 'rusakSedang')}
+                    </th>
+                    <th
+                      onClick={() => togglePeralatanSort('rusakBerat', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      R. Berat {renderSortIcon(peralatanSort.key, peralatanSort.dir, 'rusakBerat')}
+                    </th>
+                    <th
+                      onClick={() => togglePeralatanSort('jumlah', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Jumlah {renderSortIcon(peralatanSort.key, peralatanSort.dir, 'jumlah')}
+                    </th>
+                    <th
+                      onClick={() => togglePeralatanSort('keterangan', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Keterangan {renderSortIcon(peralatanSort.key, peralatanSort.dir, 'keterangan')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {record.peralatan.length === 0 ? (
+                  {sortedPeralatan.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="py-8 text-center text-slate-500">
                         Belum ada data peralatan.
                       </td>
                     </tr>
                   ) : (
-                    record.peralatan.map((p) => {
+                    sortedPeralatan.map((p) => {
                       const jml = p.baik + p.rusakSedang + p.rusakBerat;
                       return (
                         <tr key={p.id} className="hover:bg-slate-50">
@@ -822,30 +1145,75 @@ export function SchoolDetailModal({
 
           {/* 6. USULAN KEBUTUHAN */}
           {subTab === 'usulan' && (
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="flex-1 min-h-0 border border-slate-200 rounded-xl overflow-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
+                <thead className="bg-[#1F4E78] text-white sticky top-0 z-10 shadow-xs">
                   <tr>
-                    <th className="py-2.5 px-3">Kelompok</th>
-                    <th className="py-2.5 px-3">Lokasi / Ruang</th>
-                    <th className="py-2.5 px-3">Nama Barang</th>
-                    <th className="py-2.5 px-3">Spesifikasi</th>
-                    <th className="py-2.5 px-3 text-right">Dibutuhkan</th>
-                    <th className="py-2.5 px-3 text-right">Tersedia</th>
-                    <th className="py-2.5 px-3 text-right">Kekurangan</th>
-                    <th className="py-2.5 px-3">Prioritas</th>
-                    <th className="py-2.5 px-3">Alasan</th>
+                    <th
+                      onClick={() => toggleUsulanSort('kelompok', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Kelompok {renderSortIcon(usulanSort.key, usulanSort.dir, 'kelompok')}
+                    </th>
+                    <th
+                      onClick={() => toggleUsulanSort('ruangPenggunaan', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Lokasi / Ruang {renderSortIcon(usulanSort.key, usulanSort.dir, 'ruangPenggunaan')}
+                    </th>
+                    <th
+                      onClick={() => toggleUsulanSort('namaBarang', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Nama Barang {renderSortIcon(usulanSort.key, usulanSort.dir, 'namaBarang')}
+                    </th>
+                    <th
+                      onClick={() => toggleUsulanSort('spesifikasi', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Spesifikasi {renderSortIcon(usulanSort.key, usulanSort.dir, 'spesifikasi')}
+                    </th>
+                    <th
+                      onClick={() => toggleUsulanSort('butuh', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Dibutuhkan {renderSortIcon(usulanSort.key, usulanSort.dir, 'butuh')}
+                    </th>
+                    <th
+                      onClick={() => toggleUsulanSort('tersedia', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Tersedia {renderSortIcon(usulanSort.key, usulanSort.dir, 'tersedia')}
+                    </th>
+                    <th
+                      onClick={() => toggleUsulanSort('kurang', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Kekurangan {renderSortIcon(usulanSort.key, usulanSort.dir, 'kurang')}
+                    </th>
+                    <th
+                      onClick={() => toggleUsulanSort('prioritas', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Prioritas {renderSortIcon(usulanSort.key, usulanSort.dir, 'prioritas')}
+                    </th>
+                    <th
+                      onClick={() => toggleUsulanSort('alasan', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Alasan {renderSortIcon(usulanSort.key, usulanSort.dir, 'alasan')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {record.usulan.length === 0 ? (
+                  {sortedUsulan.length === 0 ? (
                     <tr>
                       <td colSpan={9} className="py-8 text-center text-slate-500">
                         Belum ada data usulan kebutuhan.
                       </td>
                     </tr>
                   ) : (
-                    record.usulan.map((u) => {
+                    sortedUsulan.map((u) => {
                       const kurang = Math.max(0, u.butuh - u.tersedia);
                       return (
                         <tr key={u.id} className="hover:bg-slate-50">
@@ -875,28 +1243,63 @@ export function SchoolDetailModal({
 
           {/* 7. EKSTRAKURIKULER */}
           {subTab === 'ekskul' && (
-            <div className="border border-slate-200 rounded-xl overflow-hidden">
+            <div className="flex-1 min-h-0 border border-slate-200 rounded-xl overflow-auto">
               <table className="w-full text-left border-collapse text-xs">
-                <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
+                <thead className="bg-[#1F4E78] text-white sticky top-0 z-10 shadow-xs">
                   <tr>
-                    <th className="py-2.5 px-3">Kegiatan Ekskul</th>
-                    <th className="py-2.5 px-3">Sarpras Ada</th>
-                    <th className="py-2.5 px-3 text-right">Jml Ada</th>
-                    <th className="py-2.5 px-3">Kondisi</th>
-                    <th className="py-2.5 px-3">Kebutuhan Belum Terpenuhi</th>
-                    <th className="py-2.5 px-3 text-right">Jml Butuh</th>
-                    <th className="py-2.5 px-3">Tindak Lanjut</th>
+                    <th
+                      onClick={() => toggleEkskulSort('namaEkskul', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Kegiatan Ekskul {renderSortIcon(ekskulSort.key, ekskulSort.dir, 'namaEkskul')}
+                    </th>
+                    <th
+                      onClick={() => toggleEkskulSort('sarprasTersedia', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Sarpras Ada {renderSortIcon(ekskulSort.key, ekskulSort.dir, 'sarprasTersedia')}
+                    </th>
+                    <th
+                      onClick={() => toggleEkskulSort('jumlahAda', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Jml Ada {renderSortIcon(ekskulSort.key, ekskulSort.dir, 'jumlahAda')}
+                    </th>
+                    <th
+                      onClick={() => toggleEkskulSort('kondisi', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Kondisi {renderSortIcon(ekskulSort.key, ekskulSort.dir, 'kondisi')}
+                    </th>
+                    <th
+                      onClick={() => toggleEkskulSort('kebutuhanBelumTerpenuhi', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Kebutuhan Belum Terpenuhi {renderSortIcon(ekskulSort.key, ekskulSort.dir, 'kebutuhanBelumTerpenuhi')}
+                    </th>
+                    <th
+                      onClick={() => toggleEkskulSort('jumlahButuh', 'desc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Jml Butuh {renderSortIcon(ekskulSort.key, ekskulSort.dir, 'jumlahButuh')}
+                    </th>
+                    <th
+                      onClick={() => toggleEkskulSort('tindakLanjut', 'asc')}
+                      className="py-2.5 px-3 bg-[#1F4E78] cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    >
+                      Tindak Lanjut {renderSortIcon(ekskulSort.key, ekskulSort.dir, 'tindakLanjut')}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {record.ekskul.length === 0 ? (
+                  {sortedEkskul.length === 0 ? (
                     <tr>
                       <td colSpan={7} className="py-8 text-center text-slate-500">
                         Belum ada data ekstrakurikuler.
                       </td>
                     </tr>
                   ) : (
-                    record.ekskul.map((e) => (
+                    sortedEkskul.map((e) => (
                       <tr key={e.id} className="hover:bg-slate-50">
                         <td className="py-2 px-3 font-medium text-slate-900">{e.namaEkskul}</td>
                         <td className="py-2 px-3 text-slate-700">{e.sarprasTersedia || '-'}</td>
