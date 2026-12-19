@@ -1909,11 +1909,13 @@ export function FormOperatorPage({
                 </div>
                 <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                   <div className="bg-[#1F4E78] text-white px-3.5 py-2 text-xs font-semibold min-h-[38px] flex items-center leading-tight">
-                    Mampu · KIP/PIP
+                    Mampu · PIP / KIP
                   </div>
                   <div className="px-3.5 py-3">
                     <p className="text-xl font-bold font-mono tabular-nums text-violet-700">
-                      {formatNumber(rekapSiswa.mampuBantuan || 0)}
+                      {formatNumber(rekapSiswa.mampuPip || 0)}{' '}
+                      <span className="text-slate-400 font-normal">/</span>{' '}
+                      <span className="text-pink-700">{formatNumber(rekapSiswa.mampuKip || 0)}</span>
                     </p>
                   </div>
                 </div>

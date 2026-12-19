@@ -713,9 +713,17 @@ export function SchoolDetailModal({
             const pct = (val: number) =>
               totalSiswa > 0 ? `${((val / totalSiswa) * 100).toFixed(1)}%` : '0.0%';
             const mampuTotal = Math.max(0, Number(stats.rekapSiswa.siswaMampu) || 0);
+            const mampuPip = Math.min(
+              mampuTotal,
+              Math.max(0, Number(stats.rekapSiswa.mampuPip) || 0)
+            );
+            const mampuKip = Math.min(
+              Math.max(0, mampuTotal - mampuPip),
+              Math.max(0, Number(stats.rekapSiswa.mampuKip) || 0)
+            );
             const mampuBantuan = Math.min(
               mampuTotal,
-              Math.max(0, Number(stats.rekapSiswa.mampuBantuan) || 0)
+              Math.max(mampuPip + mampuKip, Number(stats.rekapSiswa.mampuBantuan) || 0)
             );
             const mampuTidak = Math.max(0, mampuTotal - mampuBantuan);
 
@@ -744,16 +752,22 @@ export function SchoolDetailModal({
                 keterangan: 'Status ekonomi keluarga mampu, tidak menerima KIP/PIP',
               },
               {
-                label: 'Keluarga Mampu · Penerima KIP/PIP',
-                value: mampuBantuan,
+                label: 'Keluarga Mampu · Penerima PIP',
+                value: mampuPip,
                 valueClass: 'text-violet-700 font-semibold',
-                keterangan: 'Keluarga mampu tercatat menerima bantuan KIP/PIP',
+                keterangan: 'Keluarga mampu tercatat menerima bantuan PIP',
+              },
+              {
+                label: 'Keluarga Mampu · Penerima KIP',
+                value: mampuKip,
+                valueClass: 'text-pink-700 font-semibold',
+                keterangan: 'Keluarga mampu tercatat menerima bantuan KIP',
               },
               {
                 label: 'Total Keluarga Mampu',
                 value: mampuTotal,
                 valueClass: 'text-emerald-700 font-bold',
-                keterangan: 'Gabungan Mampu Non KIP/PIP + Mampu Penerima KIP/PIP',
+                keterangan: 'Gabungan Mampu Non KIP/PIP + Mampu PIP + Mampu KIP',
               },
               {
                 label: 'Kurang Mampu · Penerima PIP',

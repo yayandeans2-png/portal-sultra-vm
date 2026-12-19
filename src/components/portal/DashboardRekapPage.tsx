@@ -224,6 +224,10 @@ export function DashboardRekapPage({
     key: null,
     dir: 'desc',
   });
+  const [provRuangSort, setProvRuangSort] = useState<{ key: string | null; dir: SortDir }>({
+    key: null,
+    dir: 'desc',
+  });
 
   // Filter & Sort Rekap 17 Kab/Kota
   const [kabFilterJenjang, setKabFilterJenjang] = useState<'Semua' | Jenjang>('Semua');
@@ -404,6 +408,18 @@ export function DashboardRekapPage({
 
   const activeDetailRecord = detailSchoolNpsn ? schoolByNpsn.get(detailSchoolNpsn) || null : null;
 
+  // Jumlah referensi satuan pendidikan per jenjang (patokan provinsi)
+  const masterCountByJenjang = useMemo(() => {
+    const counts: Record<Jenjang, number> = { SMA: 0, SMK: 0, SLB: 0 };
+    for (const m of masterSchools) {
+      counts[m.jenjang] = (counts[m.jenjang] || 0) + 1;
+    }
+    return {
+      ...counts,
+      total: counts.SMA + counts.SMK + counts.SLB,
+    };
+  }, [masterSchools]);
+
   // ===========================================================================
   // B & C. KPI UTAMA + REKAP PROVINSI PER JENJANG
   // ===========================================================================
@@ -411,13 +427,17 @@ export function DashboardRekapPage({
     const makeEmpty = (jenjang: Jenjang) => ({
       jenjang,
       sekolah: 0,
+      belumInput: 0,
       totalSiswa: 0,
       pip: 0,
       kip: 0,
       belum: 0,
       totalKm: 0,
+      mampuPip: 0,
+      mampuKip: 0,
       mampuBantuan: 0,
       mampuTidak: 0,
+      totalMampu: 0,
       ruang: 0,
       baik: 0,
       rusakRingan: 0,
@@ -439,9 +459,17 @@ export function DashboardRekapPage({
         0,
         stats.rekapSiswa.totalSiswa - stats.rekapSiswa.totalKurangMampu
       );
+      const mampuPip = Math.min(
+        siswaMampuTotal,
+        Math.max(0, Number(stats.rekapSiswa.mampuPip) || 0)
+      );
+      const mampuKip = Math.min(
+        Math.max(0, siswaMampuTotal - mampuPip),
+        Math.max(0, Number(stats.rekapSiswa.mampuKip) || 0)
+      );
       const mampuBantuan = Math.min(
         siswaMampuTotal,
-        Math.max(0, Number(stats.rekapSiswa.mampuBantuan) || 0)
+        Math.max(mampuPip + mampuKip, Number(stats.rekapSiswa.mampuBantuan) || 0)
       );
       const mampuTidak = Math.max(0, siswaMampuTotal - mampuBantuan);
 
@@ -451,8 +479,11 @@ export function DashboardRekapPage({
       target.kip += stats.rekapSiswa.kurangMampuKip;
       target.belum += stats.rekapSiswa.kurangMampuBelum;
       target.totalKm += stats.rekapSiswa.totalKurangMampu;
+      target.mampuPip += mampuPip;
+      target.mampuKip += mampuKip;
       target.mampuBantuan += mampuBantuan;
       target.mampuTidak += mampuTidak;
+      target.totalMampu += siswaMampuTotal;
       target.ruang += stats.totalRuang;
       target.baik += stats.ruangBaik;
       target.rusakRingan += stats.ruangRusakRingan;
@@ -462,17 +493,25 @@ export function DashboardRekapPage({
       target.usulanKurang += stats.totalUsulanKurang;
     }
 
+    (['SMA', 'SMK', 'SLB'] as Jenjang[]).forEach((j) => {
+      map[j].belumInput = Math.max(0, (masterCountByJenjang[j] || 0) - map[j].sekolah);
+    });
+
     const rows = [map.SMA, map.SMK, map.SLB];
     const total = rows.reduce(
       (acc, r) => ({
         sekolah: acc.sekolah + r.sekolah,
+        belumInput: acc.belumInput + r.belumInput,
         totalSiswa: acc.totalSiswa + r.totalSiswa,
         pip: acc.pip + r.pip,
         kip: acc.kip + r.kip,
         belum: acc.belum + r.belum,
         totalKm: acc.totalKm + r.totalKm,
+        mampuPip: acc.mampuPip + r.mampuPip,
+        mampuKip: acc.mampuKip + r.mampuKip,
         mampuBantuan: acc.mampuBantuan + r.mampuBantuan,
         mampuTidak: acc.mampuTidak + r.mampuTidak,
+        totalMampu: acc.totalMampu + r.totalMampu,
         ruang: acc.ruang + r.ruang,
         baik: acc.baik + r.baik,
         rusakRingan: acc.rusakRingan + r.rusakRingan,
@@ -483,13 +522,17 @@ export function DashboardRekapPage({
       }),
       {
         sekolah: 0,
+        belumInput: 0,
         totalSiswa: 0,
         pip: 0,
         kip: 0,
         belum: 0,
         totalKm: 0,
+        mampuPip: 0,
+        mampuKip: 0,
         mampuBantuan: 0,
         mampuTidak: 0,
+        totalMampu: 0,
         ruang: 0,
         baik: 0,
         rusakRingan: 0,
@@ -501,7 +544,7 @@ export function DashboardRekapPage({
     );
 
     return { map, rows, total };
-  }, [enrichedSchools]);
+  }, [enrichedSchools, masterCountByJenjang]);
 
   // ===========================================================================
   // D. REKAP 17 KABUPATEN / KOTA
@@ -536,6 +579,8 @@ export function DashboardRekapPage({
 
       let totalSiswa = 0;
       let mampuTidak = 0;
+      let mampuPip = 0;
+      let mampuKip = 0;
       let mampuBantuan = 0;
       let pip = 0;
       let kip = 0;
@@ -551,13 +596,20 @@ export function DashboardRekapPage({
 
       for (const { stats } of sentInKab) {
         const siswaMampu = Math.max(0, Number(stats.rekapSiswa.siswaMampu) || 0);
+        const mPip = Math.min(siswaMampu, Math.max(0, Number(stats.rekapSiswa.mampuPip) || 0));
+        const mKip = Math.min(
+          Math.max(0, siswaMampu - mPip),
+          Math.max(0, Number(stats.rekapSiswa.mampuKip) || 0)
+        );
         const mBantuan = Math.min(
           siswaMampu,
-          Math.max(0, Number(stats.rekapSiswa.mampuBantuan) || 0)
+          Math.max(mPip + mKip, Number(stats.rekapSiswa.mampuBantuan) || 0)
         );
         const mTidak = Math.max(0, siswaMampu - mBantuan);
         totalSiswa += stats.rekapSiswa.totalSiswa;
         mampuTidak += mTidak;
+        mampuPip += mPip;
+        mampuKip += mKip;
         mampuBantuan += mBantuan;
         pip += stats.rekapSiswa.kurangMampuPip;
         kip += stats.rekapSiswa.kurangMampuKip;
@@ -581,6 +633,8 @@ export function DashboardRekapPage({
         rincianKirim: `SMA ${kirSMA} · SMK ${kirSMK} · SLB ${kirSLB}`,
         totalSiswa,
         mampuTidak,
+        mampuPip,
+        mampuKip,
         mampuBantuan,
         pip,
         kip,
@@ -631,6 +685,39 @@ export function DashboardRekapPage({
     });
   }, [provByJenjang.rows, provSort]);
 
+  const toggleProvRuangSort = (key: string, defaultDir: SortDir = 'desc') => {
+    setProvRuangSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: defaultDir }
+    );
+  };
+
+  const renderProvRuangSortIcon = (key: string) => {
+    if (provRuangSort.key !== key) {
+      return <ArrowUpDown className="w-3 h-3 opacity-65 inline-block ml-1 shrink-0 align-middle" />;
+    }
+    return provRuangSort.dir === 'asc' ? (
+      <ArrowUp className="w-3 h-3 text-amber-300 inline-block ml-1 shrink-0 align-middle" />
+    ) : (
+      <ArrowDown className="w-3 h-3 text-amber-300 inline-block ml-1 shrink-0 align-middle" />
+    );
+  };
+
+  const sortedProvRuangRows = useMemo(() => {
+    if (!provRuangSort.key) return provByJenjang.rows;
+    const key = provRuangSort.key as keyof (typeof provByJenjang.rows)[number];
+    const mult = provRuangSort.dir === 'asc' ? 1 : -1;
+    return [...provByJenjang.rows].sort((a, b) => {
+      const va = a[key];
+      const vb = b[key];
+      if (typeof va === 'number' && typeof vb === 'number') {
+        return (va - vb) * mult;
+      }
+      return String(va).localeCompare(String(vb), 'id') * mult;
+    });
+  }, [provByJenjang.rows, provRuangSort]);
+
   const toggleKabSort = (key: string, defaultDir: SortDir = 'desc') => {
     setKabSort((prev) =>
       prev.key === key
@@ -672,6 +759,8 @@ export function DashboardRekapPage({
         belumKirim: acc.belumKirim + r.belumKirim,
         totalSiswa: acc.totalSiswa + r.totalSiswa,
         mampuTidak: acc.mampuTidak + r.mampuTidak,
+        mampuPip: acc.mampuPip + r.mampuPip,
+        mampuKip: acc.mampuKip + r.mampuKip,
         mampuBantuan: acc.mampuBantuan + r.mampuBantuan,
         pip: acc.pip + r.pip,
         kip: acc.kip + r.kip,
@@ -691,6 +780,8 @@ export function DashboardRekapPage({
         belumKirim: 0,
         totalSiswa: 0,
         mampuTidak: 0,
+        mampuPip: 0,
+        mampuKip: 0,
         mampuBantuan: 0,
         pip: 0,
         kip: 0,
@@ -820,6 +911,18 @@ export function DashboardRekapPage({
           const sMampu = Math.max(0, Number(x.stats.rekapSiswa.siswaMampu) || 0);
           const mBantuan = Math.min(sMampu, Math.max(0, Number(x.stats.rekapSiswa.mampuBantuan) || 0));
           return Math.max(0, sMampu - mBantuan);
+        }
+        case 'mampuPip': {
+          const sMampu = Math.max(0, Number(x.stats.rekapSiswa.siswaMampu) || 0);
+          return Math.min(sMampu, Math.max(0, Number(x.stats.rekapSiswa.mampuPip) || 0));
+        }
+        case 'mampuKip': {
+          const sMampu = Math.max(0, Number(x.stats.rekapSiswa.siswaMampu) || 0);
+          const mPip = Math.min(sMampu, Math.max(0, Number(x.stats.rekapSiswa.mampuPip) || 0));
+          return Math.min(
+            Math.max(0, sMampu - mPip),
+            Math.max(0, Number(x.stats.rekapSiswa.mampuKip) || 0)
+          );
         }
         case 'mampuBantuan': {
           const sMampu = Math.max(0, Number(x.stats.rekapSiswa.siswaMampu) || 0);
@@ -1772,7 +1875,8 @@ export function DashboardRekapPage({
       'Siswa L',
       'Siswa P',
       'Mampu (Non PIP/KIP)',
-      'Mampu Penerima PIP/KIP',
+      'Mampu Penerima PIP',
+      'Mampu Penerima KIP',
       'Total Keluarga Mampu',
       'Kurang Mampu Penerima PIP',
       'Kurang Mampu Penerima KIP',
@@ -1788,7 +1892,15 @@ export function DashboardRekapPage({
     ];
     const rows = target.map(({ rec, stats }, idx) => {
       const sMampu = Math.max(0, Number(stats.rekapSiswa.siswaMampu) || 0);
-      const mBantuan = Math.min(sMampu, Math.max(0, Number(stats.rekapSiswa.mampuBantuan) || 0));
+      const mPip = Math.min(sMampu, Math.max(0, Number(stats.rekapSiswa.mampuPip) || 0));
+      const mKip = Math.min(
+        Math.max(0, sMampu - mPip),
+        Math.max(0, Number(stats.rekapSiswa.mampuKip) || 0)
+      );
+      const mBantuan = Math.min(
+        sMampu,
+        Math.max(mPip + mKip, Number(stats.rekapSiswa.mampuBantuan) || 0)
+      );
       const mTidak = Math.max(0, sMampu - mBantuan);
       return [
         idx + 1,
@@ -1802,7 +1914,8 @@ export function DashboardRekapPage({
         stats.rekapSiswa.siswaL,
         stats.rekapSiswa.siswaP,
         mTidak,
-        mBantuan,
+        mPip,
+        mKip,
         sMampu,
         stats.rekapSiswa.kurangMampuPip,
         stats.rekapSiswa.kurangMampuKip,
@@ -2365,17 +2478,7 @@ export function DashboardRekapPage({
     setDetailSchoolNpsn(rec.npsn);
   };
 
-  // Chart scaling for Grafik Batang Per Jenjang
-  const masterCountByJenjang = useMemo(() => {
-    const counts: Record<Jenjang, number> = { SMA: 0, SMK: 0, SLB: 0 };
-    for (const m of masterSchools) {
-      counts[m.jenjang] = (counts[m.jenjang] || 0) + 1;
-    }
-    return {
-      ...counts,
-      total: counts.SMA + counts.SMK + counts.SLB,
-    };
-  }, [masterSchools]);
+  // (masterCountByJenjang telah dihitung lebih awal di atas provByJenjang)
 
   const activeKabModalData = useMemo(() => {
     if (!selectedKabModal) return null;
@@ -3042,25 +3145,26 @@ export function DashboardRekapPage({
           <p className="text-3xl font-bold font-mono tabular-nums text-[#0D6EFD] mt-1.5">
             {formatNumber(provByJenjang.total.totalSiswa)}
           </p>
-          <p className="text-xs text-slate-600 mt-2 leading-snug">
-            Mampu{' '}
-            <span className="font-mono tabular-nums font-semibold text-slate-800">
-              {formatNumber(provByJenjang.total.mampuTidak)}
-            </span>{' '}
-            · Mampu KIP/PIP{' '}
-            <span className="font-mono tabular-nums font-semibold text-violet-700">
-              {formatNumber(provByJenjang.total.mampuBantuan)}
-            </span>{' '}
-            · Kurang Mampu{' '}
-            <span className="font-mono tabular-nums font-semibold text-slate-900">
-              {formatNumber(provByJenjang.total.totalKm)}
-            </span>
+          <p className="text-xs text-slate-600 font-mono tabular-nums mt-2">
+            SMA {formatNumber(provByJenjang.map.SMA.totalSiswa)} · SMK{' '}
+            {formatNumber(provByJenjang.map.SMK.totalSiswa)} · SLB{' '}
+            {formatNumber(provByJenjang.map.SLB.totalSiswa)}
           </p>
-          <p className="text-[11px] text-slate-500 mt-1 leading-snug">
-            Kurang Mampu Belum KIP/PIP{' '}
-            <strong className="font-mono tabular-nums text-amber-700">
-              {formatNumber(provByJenjang.total.belum)}
-            </strong>
+          <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-1 leading-relaxed">
+            <span className="text-emerald-700 font-semibold">
+              Mampu {formatNumber(provByJenjang.total.totalMampu)}
+            </span>{' '}
+            (SMA {formatNumber(provByJenjang.map.SMA.totalMampu)} · SMK{' '}
+            {formatNumber(provByJenjang.map.SMK.totalMampu)} · SLB{' '}
+            {formatNumber(provByJenjang.map.SLB.totalMampu)})
+          </p>
+          <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5 leading-relaxed">
+            <span className="text-amber-700 font-semibold">
+              Kurang Mampu {formatNumber(provByJenjang.total.totalKm)}
+            </span>{' '}
+            (SMA {formatNumber(provByJenjang.map.SMA.totalKm)} · SMK{' '}
+            {formatNumber(provByJenjang.map.SMK.totalKm)} · SLB{' '}
+            {formatNumber(provByJenjang.map.SLB.totalKm)})
           </p>
         </div>
 
@@ -3108,11 +3212,11 @@ export function DashboardRekapPage({
 
       {/* C. REKAP PROVINSI (FULL-WIDTH) & GRAFIK ANALISIS PER SATUAN PENDIDIKAN */}
       <section className="space-y-5">
-        {/* Tabel Rekap Tingkat Provinsi (Full-Width, rapat tanpa ruang kosong di bawah) */}
+        {/* Tabel 1: Rekapitulasi Peserta Didik Tingkat Provinsi */}
         <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
             <h3 className="text-sm font-bold text-[#1F4E78]">
-              Rekapitulasi Tingkat Provinsi (SMA • SMK • SLB)
+              Rekapitulasi Peserta Didik Tingkat Provinsi (SMA • SMK • SLB)
             </h3>
             <span className="text-[11px] text-slate-500 hidden sm:inline">
               Klik judul kolom untuk sortir
@@ -3135,6 +3239,12 @@ export function DashboardRekapPage({
                     Satuan Pendidikan Sudah Input{renderProvSortIcon('sekolah')}
                   </th>
                   <th
+                    onClick={() => toggleProvSort('belumInput')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[110px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Satuan Pendidikan Belum Input{renderProvSortIcon('belumInput')}
+                  </th>
+                  <th
                     onClick={() => toggleProvSort('totalSiswa')}
                     className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                   >
@@ -3142,21 +3252,27 @@ export function DashboardRekapPage({
                   </th>
                   <th
                     onClick={() => toggleProvSort('mampuTidak')}
-                    className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[100px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                   >
-                    Mampu{renderProvSortIcon('mampuTidak')}
+                    Siswa Mampu Non KIP/PIP{renderProvSortIcon('mampuTidak')}
                   </th>
                   <th
-                    onClick={() => toggleProvSort('mampuBantuan')}
-                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    onClick={() => toggleProvSort('mampuKip')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[88px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                   >
-                    Mampu PIP/KIP{renderProvSortIcon('mampuBantuan')}
+                    Siswa Mampu KIP{renderProvSortIcon('mampuKip')}
                   </th>
                   <th
-                    onClick={() => toggleProvSort('pip')}
+                    onClick={() => toggleProvSort('mampuPip')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[88px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Siswa Mampu PIP{renderProvSortIcon('mampuPip')}
+                  </th>
+                  <th
+                    onClick={() => toggleProvSort('totalMampu')}
                     className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                   >
-                    Kurang Mampu PIP{renderProvSortIcon('pip')}
+                    Total Siswa Mampu{renderProvSortIcon('totalMampu')}
                   </th>
                   <th
                     onClick={() => toggleProvSort('kip')}
@@ -3165,62 +3281,22 @@ export function DashboardRekapPage({
                     Kurang Mampu KIP{renderProvSortIcon('kip')}
                   </th>
                   <th
+                    onClick={() => toggleProvSort('pip')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Kurang Mampu PIP{renderProvSortIcon('pip')}
+                  </th>
+                  <th
                     onClick={() => toggleProvSort('belum')}
-                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[96px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[104px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                   >
                     Kurang Mampu Belum KIP/PIP{renderProvSortIcon('belum')}
                   </th>
                   <th
                     onClick={() => toggleProvSort('totalKm')}
-                    className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[96px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                   >
-                    Total KM{renderProvSortIcon('totalKm')}
-                  </th>
-                  <th
-                    onClick={() => toggleProvSort('ruang')}
-                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
-                  >
-                    Ruang{renderProvSortIcon('ruang')}
-                  </th>
-                  <th
-                    onClick={() => toggleProvSort('baik')}
-                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
-                  >
-                    Baik{renderProvSortIcon('baik')}
-                  </th>
-                  <th
-                    onClick={() => toggleProvSort('rusakRingan')}
-                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
-                    title="Rusak Ringan"
-                  >
-                    R. Ringan{renderProvSortIcon('rusakRingan')}
-                  </th>
-                  <th
-                    onClick={() => toggleProvSort('rusakSedang')}
-                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
-                    title="Rusak Sedang"
-                  >
-                    R. Sedang{renderProvSortIcon('rusakSedang')}
-                  </th>
-                  <th
-                    onClick={() => toggleProvSort('rusakBerat')}
-                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
-                    title="Rusak Berat"
-                  >
-                    R. Berat{renderProvSortIcon('rusakBerat')}
-                  </th>
-                  <th
-                    onClick={() => toggleProvSort('rusak')}
-                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
-                    title="Total Rusak (Ringan + Sedang + Berat)"
-                  >
-                    Total Rusak{renderProvSortIcon('rusak')}
-                  </th>
-                  <th
-                    onClick={() => toggleProvSort('usulanKurang')}
-                    className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    Usulan Kurang{renderProvSortIcon('usulanKurang')}
+                    Total Kurang Mampu{renderProvSortIcon('totalKm')}
                   </th>
                 </tr>
               </thead>
@@ -3228,8 +3304,15 @@ export function DashboardRekapPage({
                 {sortedProvRows.map((r) => (
                   <tr key={r.jenjang} className="hover:bg-slate-50">
                     <td className="py-2.5 px-2.5 font-bold text-[#1F4E78]">{r.jenjang}</td>
-                    <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-[#0D6EFD]">
                       {formatNumber(r.sekolah)}
+                    </td>
+                    <td
+                      className={`py-2.5 px-2 text-right font-mono tabular-nums font-semibold ${
+                        r.belumInput > 0 ? 'text-red-600' : 'text-emerald-600'
+                      }`}
+                    >
+                      {formatNumber(r.belumInput)}
                     </td>
                     <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold">
                       {formatNumber(r.totalSiswa)}
@@ -3237,22 +3320,166 @@ export function DashboardRekapPage({
                     <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600">
                       {formatNumber(r.mampuTidak)}
                     </td>
-                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-violet-700">
-                      {formatNumber(r.mampuBantuan)}
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-pink-700">
+                      {formatNumber(r.mampuKip)}
                     </td>
-                    <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
-                      {formatNumber(r.pip)}
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-violet-700">
+                      {formatNumber(r.mampuPip)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-emerald-700">
+                      {formatNumber(r.totalMampu)}
                     </td>
                     <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700">
                       {formatNumber(r.kip)}
                     </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
+                      {formatNumber(r.pip)}
+                    </td>
                     <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-amber-700">
                       {formatNumber(r.belum)}
                     </td>
-                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold">
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-slate-900">
                       {formatNumber(r.totalKm)}
                     </td>
-                    <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                  </tr>
+                ))}
+                <tr className="bg-slate-100/90 font-bold text-slate-900 border-t-2 border-slate-300">
+                  <td className="py-2.5 px-2.5 text-[#1F4E78]">TOTAL</td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
+                    {formatNumber(provByJenjang.total.sekolah)}
+                  </td>
+                  <td
+                    className={`py-2.5 px-2 text-right font-mono tabular-nums ${
+                      provByJenjang.total.belumInput > 0 ? 'text-red-700' : 'text-emerald-700'
+                    }`}
+                  >
+                    {formatNumber(provByJenjang.total.belumInput)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                    {formatNumber(provByJenjang.total.totalSiswa)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700">
+                    {formatNumber(provByJenjang.total.mampuTidak)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-pink-800">
+                    {formatNumber(provByJenjang.total.mampuKip)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-violet-800">
+                    {formatNumber(provByJenjang.total.mampuPip)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-800">
+                    {formatNumber(provByJenjang.total.totalMampu)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                    {formatNumber(provByJenjang.total.kip)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                    {formatNumber(provByJenjang.total.pip)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
+                    {formatNumber(provByJenjang.total.belum)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                    {formatNumber(provByJenjang.total.totalKm)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        {/* Tabel 2: Rekapitulasi Gedung & Ruang Tingkat Provinsi (Dipisahkan dari Tabel Siswa) */}
+        <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-[#1F4E78]">
+              Rekapitulasi Gedung &amp; Ruang Tingkat Provinsi (SMA • SMK • SLB)
+            </h3>
+            <span className="text-[11px] text-slate-500 hidden sm:inline">
+              Klik judul kolom untuk sortir
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-[11px] sm:text-xs">
+              <thead className="bg-[#1F4E78] text-white sticky top-0">
+                <tr>
+                  <th
+                    onClick={() => toggleProvRuangSort('jenjang', 'asc')}
+                    className="py-2.5 px-2.5 font-semibold leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Satuan Pendidikan{renderProvRuangSortIcon('jenjang')}
+                  </th>
+                  <th
+                    onClick={() => toggleProvRuangSort('sekolah')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[110px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Satuan Pendidikan Sudah Input{renderProvRuangSortIcon('sekolah')}
+                  </th>
+                  <th
+                    onClick={() => toggleProvRuangSort('belumInput')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[110px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Satuan Pendidikan Belum Input{renderProvRuangSortIcon('belumInput')}
+                  </th>
+                  <th
+                    onClick={() => toggleProvRuangSort('ruang')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  >
+                    Total Ruang{renderProvRuangSortIcon('ruang')}
+                  </th>
+                  <th
+                    onClick={() => toggleProvRuangSort('baik')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  >
+                    Baik{renderProvRuangSortIcon('baik')}
+                  </th>
+                  <th
+                    onClick={() => toggleProvRuangSort('rusakRingan')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  >
+                    Rusak Ringan{renderProvRuangSortIcon('rusakRingan')}
+                  </th>
+                  <th
+                    onClick={() => toggleProvRuangSort('rusakSedang')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  >
+                    Rusak Sedang{renderProvRuangSortIcon('rusakSedang')}
+                  </th>
+                  <th
+                    onClick={() => toggleProvRuangSort('rusakBerat')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  >
+                    Rusak Berat{renderProvRuangSortIcon('rusakBerat')}
+                  </th>
+                  <th
+                    onClick={() => toggleProvRuangSort('rusak')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    title="Total Rusak (Ringan + Sedang + Berat)"
+                  >
+                    Total Rusak{renderProvRuangSortIcon('rusak')}
+                  </th>
+                  <th
+                    onClick={() => toggleProvRuangSort('usulanKurang')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Usulan Kekurangan{renderProvRuangSortIcon('usulanKurang')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {sortedProvRuangRows.map((r) => (
+                  <tr key={r.jenjang} className="hover:bg-slate-50">
+                    <td className="py-2.5 px-2.5 font-bold text-[#1F4E78]">{r.jenjang}</td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-[#0D6EFD]">
+                      {formatNumber(r.sekolah)}
+                    </td>
+                    <td
+                      className={`py-2.5 px-2 text-right font-mono tabular-nums font-semibold ${
+                        r.belumInput > 0 ? 'text-red-600' : 'text-emerald-600'
+                      }`}
+                    >
+                      {formatNumber(r.belumInput)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold">
                       {formatNumber(r.ruang)}
                     </td>
                     <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700">
@@ -3277,29 +3504,15 @@ export function DashboardRekapPage({
                 ))}
                 <tr className="bg-slate-100/90 font-bold text-slate-900 border-t-2 border-slate-300">
                   <td className="py-2.5 px-2.5 text-[#1F4E78]">TOTAL</td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
                     {formatNumber(provByJenjang.total.sekolah)}
                   </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
-                    {formatNumber(provByJenjang.total.totalSiswa)}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700">
-                    {formatNumber(provByJenjang.total.mampuTidak)}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-violet-800">
-                    {formatNumber(provByJenjang.total.mampuBantuan)}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
-                    {formatNumber(provByJenjang.total.pip)}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
-                    {formatNumber(provByJenjang.total.kip)}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
-                    {formatNumber(provByJenjang.total.belum)}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
-                    {formatNumber(provByJenjang.total.totalKm)}
+                  <td
+                    className={`py-2.5 px-2 text-right font-mono tabular-nums ${
+                      provByJenjang.total.belumInput > 0 ? 'text-red-700' : 'text-emerald-700'
+                    }`}
+                  >
+                    {formatNumber(provByJenjang.total.belumInput)}
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums">
                     {formatNumber(provByJenjang.total.ruang)}
@@ -3421,10 +3634,16 @@ export function DashboardRekapPage({
                   Mampu{renderKabSortIcon('mampuTidak')}
                 </th>
                 <th
-                  onClick={() => toggleKabSort('mampuBantuan')}
-                  className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  onClick={() => toggleKabSort('mampuPip')}
+                  className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[84px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                 >
-                  Mampu PIP/KIP{renderKabSortIcon('mampuBantuan')}
+                  Mampu PIP{renderKabSortIcon('mampuPip')}
+                </th>
+                <th
+                  onClick={() => toggleKabSort('mampuKip')}
+                  className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[84px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                >
+                  Mampu KIP{renderKabSortIcon('mampuKip')}
                 </th>
                 <th
                   onClick={() => toggleKabSort('pip')}
@@ -3534,7 +3753,10 @@ export function DashboardRekapPage({
                     {formatNumber(r.mampuTidak)}
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-violet-700">
-                    {formatNumber(r.mampuBantuan)}
+                    {formatNumber(r.mampuPip)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-pink-700">
+                    {formatNumber(r.mampuKip)}
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
                     {formatNumber(r.pip)}
@@ -3595,7 +3817,10 @@ export function DashboardRekapPage({
                   {formatNumber(kabGrandTotal.mampuTidak)}
                 </td>
                 <td className="py-2.5 px-2 text-right font-mono tabular-nums text-violet-800">
-                  {formatNumber(kabGrandTotal.mampuBantuan)}
+                  {formatNumber(kabGrandTotal.mampuPip)}
+                </td>
+                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-pink-800">
+                  {formatNumber(kabGrandTotal.mampuKip)}
                 </td>
                 <td className="py-2.5 px-2 text-right font-mono tabular-nums">
                   {formatNumber(kabGrandTotal.pip)}
@@ -4919,10 +5144,16 @@ export function DashboardRekapPage({
                     Mampu {renderSortIcon('mampuTidak')}
                   </th>
                   <th
-                    onClick={() => toggleSort('mampuBantuan')}
-                    className="py-2.5 px-2.5 font-semibold text-right cursor-pointer leading-tight max-w-[96px] select-none hover:bg-[#173B5B] transition-colors"
+                    onClick={() => toggleSort('mampuPip')}
+                    className="py-2.5 px-2.5 font-semibold text-right cursor-pointer leading-tight max-w-[88px] select-none hover:bg-[#173B5B] transition-colors"
                   >
-                    Mampu PIP/KIP {renderSortIcon('mampuBantuan')}
+                    Mampu PIP {renderSortIcon('mampuPip')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('mampuKip')}
+                    className="py-2.5 px-2.5 font-semibold text-right cursor-pointer leading-tight max-w-[88px] select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Mampu KIP {renderSortIcon('mampuKip')}
                   </th>
                   <th
                     onClick={() => toggleSort('pip')}
@@ -5000,16 +5231,24 @@ export function DashboardRekapPage({
               <tbody className="divide-y divide-slate-100">
                 {filteredSchoolsTab.length === 0 ? (
                   <tr>
-                    <td colSpan={canViewAdminData ? 17 : 16} className="py-10 text-center text-slate-500">
+                    <td colSpan={canViewAdminData ? 18 : 17} className="py-10 text-center text-slate-500">
                       Belum ada data sekolah.
                     </td>
                   </tr>
                 ) : (
                   filteredSchoolsTab.map(({ rec, stats }) => {
                     const sMampu = Math.max(0, Number(stats.rekapSiswa.siswaMampu) || 0);
+                    const mPip = Math.min(
+                      sMampu,
+                      Math.max(0, Number(stats.rekapSiswa.mampuPip) || 0)
+                    );
+                    const mKip = Math.min(
+                      Math.max(0, sMampu - mPip),
+                      Math.max(0, Number(stats.rekapSiswa.mampuKip) || 0)
+                    );
                     const mBantuan = Math.min(
                       sMampu,
-                      Math.max(0, Number(stats.rekapSiswa.mampuBantuan) || 0)
+                      Math.max(mPip + mKip, Number(stats.rekapSiswa.mampuBantuan) || 0)
                     );
                     const mTidak = Math.max(0, sMampu - mBantuan);
                     return (
@@ -5046,7 +5285,10 @@ export function DashboardRekapPage({
                         {formatNumber(mTidak)}
                       </td>
                       <td className="py-2.5 px-2.5 text-right font-mono tabular-nums font-semibold text-violet-700">
-                        {formatNumber(mBantuan)}
+                        {formatNumber(mPip)}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums font-semibold text-pink-700">
+                        {formatNumber(mKip)}
                       </td>
                       <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-[#0D6EFD]">
                         {formatNumber(stats.rekapSiswa.kurangMampuPip)}

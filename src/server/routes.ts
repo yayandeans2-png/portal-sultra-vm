@@ -181,13 +181,22 @@ function sanitizeRekap(raw: Partial<RekapSiswaSummary> | undefined): RekapSiswaS
   const siswaP = clampInt((raw as { siswaP?: number; perempuan?: number })?.siswaP ?? (raw as { perempuan?: number })?.perempuan, 0, 50_000);
   const totalSiswa = clampInt(Math.max(Number(raw?.totalSiswa) || 0, totalKurangMampu), 0, 50_000);
   const siswaMampu = Math.max(0, totalSiswa - totalKurangMampu);
-  const mampuBantuan = clampInt(raw?.mampuBantuan, 0, siswaMampu);
+  const rawMampuPip = clampInt(raw?.mampuPip, 0, siswaMampu);
+  const rawMampuKip = clampInt(raw?.mampuKip, 0, Math.max(0, siswaMampu - rawMampuPip));
+  const hasExplicitSplit = raw?.mampuPip !== undefined || raw?.mampuKip !== undefined;
+  const mampuBantuan = hasExplicitSplit
+    ? Math.min(siswaMampu, rawMampuPip + rawMampuKip)
+    : clampInt(raw?.mampuBantuan, 0, siswaMampu);
+  const mampuPip = hasExplicitSplit ? rawMampuPip : 0;
+  const mampuKip = hasExplicitSplit ? rawMampuKip : 0;
   const mampuTidak = Math.max(0, siswaMampu - mampuBantuan);
   return {
     totalSiswa,
     siswaL,
     siswaP,
     siswaMampu,
+    mampuPip,
+    mampuKip,
     mampuBantuan,
     mampuTidak,
     kurangMampuPip: pip,
@@ -1013,15 +1022,22 @@ portalApiRouter.get('/schools', async (_req: Request, res: Response) => {
         pool.query(
           `SELECT
              npsn,
+             COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan = 'PIP')::int AS mampu_pip,
+             COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan = 'KIP')::int AS mampu_kip,
              COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan IN ('PIP', 'KIP'))::int AS mampu_bantuan,
              COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan NOT IN ('PIP', 'KIP'))::int AS mampu_tidak
            FROM portal_students
            GROUP BY npsn`
         ),
       ]);
-      const mampuByNpsn = new Map<string, { mampuBantuan: number; mampuTidak: number }>();
+      const mampuByNpsn = new Map<
+        string,
+        { mampuPip: number; mampuKip: number; mampuBantuan: number; mampuTidak: number }
+      >();
       for (const r of mampuAggRes.rows) {
         mampuByNpsn.set(String(r.npsn), {
+          mampuPip: Number(r.mampu_pip || 0),
+          mampuKip: Number(r.mampu_kip || 0),
           mampuBantuan: Number(r.mampu_bantuan || 0),
           mampuTidak: Number(r.mampu_tidak || 0),
         });
@@ -1030,10 +1046,17 @@ portalApiRouter.get('/schools', async (_req: Request, res: Response) => {
         const mapped = mapDbRowToPortalRecord(row, { includePrivate: false, siswa: [] });
         const agg = mampuByNpsn.get(mapped.npsn);
         if (agg) {
-          const mampuBantuan = Math.min(mapped.rekapSiswa.siswaMampu, agg.mampuBantuan);
+          const mampuPip = Math.min(mapped.rekapSiswa.siswaMampu, agg.mampuPip);
+          const mampuKip = Math.min(
+            Math.max(0, mapped.rekapSiswa.siswaMampu - mampuPip),
+            agg.mampuKip
+          );
+          const mampuBantuan = mampuPip + mampuKip;
           const mampuTidak = Math.max(0, mapped.rekapSiswa.siswaMampu - mampuBantuan);
           mapped.rekapSiswa = {
             ...mapped.rekapSiswa,
+            mampuPip,
+            mampuKip,
             mampuBantuan,
             mampuTidak,
           };
@@ -1067,6 +1090,32 @@ portalApiRouter.get('/schools/:npsn', async (req: Request, res: Response) => {
       includePrivate: canViewPrivate,
       siswa,
     });
+    if (!canViewPrivate) {
+      const mRes = await pool.query(
+        `SELECT
+           COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan = 'PIP')::int AS mampu_pip,
+           COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan = 'KIP')::int AS mampu_kip
+         FROM portal_students
+         WHERE npsn = $1`,
+        [npsn]
+      );
+      const mRow = mRes.rows[0];
+      if (mRow) {
+        const mampuPip = Math.min(record.rekapSiswa.siswaMampu, Number(mRow.mampu_pip || 0));
+        const mampuKip = Math.min(
+          Math.max(0, record.rekapSiswa.siswaMampu - mampuPip),
+          Number(mRow.mampu_kip || 0)
+        );
+        const mampuBantuan = mampuPip + mampuKip;
+        record.rekapSiswa = {
+          ...record.rekapSiswa,
+          mampuPip,
+          mampuKip,
+          mampuBantuan,
+          mampuTidak: Math.max(0, record.rekapSiswa.siswaMampu - mampuBantuan),
+        };
+      }
+    }
     res.json({ ok: true, record });
   } catch (err) {
     handleApiError(res, err, 'Gagal memuat detail sekolah.');
@@ -1921,6 +1970,8 @@ portalApiRouter.post('/schools/sync-recaps', async (req: Request, res: Response)
           COUNT(*) FILTER (WHERE status_keluarga = 'Kurang Mampu' AND status_bantuan = 'PIP')::int AS pip_cnt,
           COUNT(*) FILTER (WHERE status_keluarga = 'Kurang Mampu' AND status_bantuan = 'KIP')::int AS kip_cnt,
           COUNT(*) FILTER (WHERE status_keluarga = 'Kurang Mampu' AND status_bantuan = 'Tidak')::int AS belum_cnt,
+          COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan = 'PIP')::int AS mampu_pip_cnt,
+          COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan = 'KIP')::int AS mampu_kip_cnt,
           COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan IN ('PIP', 'KIP'))::int AS mampu_bantuan_cnt,
           COUNT(*) FILTER (WHERE status_keluarga <> 'Kurang Mampu' AND status_bantuan NOT IN ('PIP', 'KIP'))::int AS mampu_tidak_cnt
          FROM portal_students
@@ -1946,13 +1997,17 @@ portalApiRouter.post('/schools/sync-recaps', async (req: Request, res: Response)
           const belum = Number(agg.belum_cnt || 0);
           const totalKm = pip + kip + belum;
           const siswaMampu = Math.max(0, rowTotal - totalKm);
-          const mampuBantuan = Math.min(siswaMampu, Number(agg.mampu_bantuan_cnt || 0));
+          const mampuPip = Math.min(siswaMampu, Number(agg.mampu_pip_cnt || 0));
+          const mampuKip = Math.min(Math.max(0, siswaMampu - mampuPip), Number(agg.mampu_kip_cnt || 0));
+          const mampuBantuan = mampuPip + mampuKip;
           const mampuTidak = Math.max(0, siswaMampu - mampuBantuan);
           nextRekap = {
             totalSiswa: rowTotal,
             siswaL: Number(agg.l_cnt || 0),
             siswaP: Number(agg.p_cnt || 0),
             siswaMampu,
+            mampuPip,
+            mampuKip,
             mampuBantuan,
             mampuTidak,
             kurangMampuPip: pip,
@@ -3465,6 +3520,8 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
         l: number;
         p: number;
         mampuTidak: number;
+        mampuPip: number;
+        mampuKip: number;
         mampuBantuan: number;
         kmPip: number;
         kmKip: number;
@@ -3481,6 +3538,8 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
                 COUNT(*) FILTER (WHERE jenis_kelamin = 'L')::int AS l,
                 COUNT(*) FILTER (WHERE jenis_kelamin = 'P')::int AS p,
                 COUNT(*) FILTER (WHERE status_keluarga = 'Mampu' AND status_bantuan NOT IN ('PIP', 'KIP'))::int AS mampu_tidak,
+                COUNT(*) FILTER (WHERE status_keluarga = 'Mampu' AND status_bantuan = 'PIP')::int AS mampu_pip,
+                COUNT(*) FILTER (WHERE status_keluarga = 'Mampu' AND status_bantuan = 'KIP')::int AS mampu_kip,
                 COUNT(*) FILTER (WHERE status_keluarga = 'Mampu' AND status_bantuan IN ('PIP', 'KIP'))::int AS mampu_bantuan,
                 COUNT(*) FILTER (WHERE status_keluarga = 'Kurang Mampu' AND status_bantuan = 'PIP')::int AS km_pip,
                 COUNT(*) FILTER (WHERE status_keluarga = 'Kurang Mampu' AND status_bantuan = 'KIP')::int AS km_kip,
@@ -3496,6 +3555,8 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
           l: Number(r.l || 0),
           p: Number(r.p || 0),
           mampuTidak: Number(r.mampu_tidak || 0),
+          mampuPip: Number(r.mampu_pip || 0),
+          mampuKip: Number(r.mampu_kip || 0),
           mampuBantuan: Number(r.mampu_bantuan || 0),
           kmPip: Number(r.km_pip || 0),
           kmKip: Number(r.km_kip || 0),
@@ -3528,7 +3589,8 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
       let totL = 0;
       let totP = 0;
       let totMampuTidak = 0;
-      let totMampuBantuan = 0;
+      let totMampuPip = 0;
+      let totMampuKip = 0;
       let totKmPip = 0;
       let totKmKip = 0;
       let totKmBelum = 0;
@@ -3556,8 +3618,9 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
         totSiswa += sTotal;
         totL += agg ? agg.l : rekap.siswaL;
         totP += agg ? agg.p : rekap.siswaP;
-        totMampuTidak += agg ? agg.mampuTidak : rekap.siswaMampu;
-        totMampuBantuan += agg ? agg.mampuBantuan : 0;
+        totMampuTidak += agg ? agg.mampuTidak : rekap.mampuTidak ?? rekap.siswaMampu;
+        totMampuPip += agg ? agg.mampuPip : rekap.mampuPip ?? 0;
+        totMampuKip += agg ? agg.mampuKip : rekap.mampuKip ?? 0;
         totKmPip += agg ? agg.kmPip : rekap.kurangMampuPip;
         totKmKip += agg ? agg.kmKip : rekap.kurangMampuKip;
         totKmBelum += agg ? agg.kmBelum : rekap.kurangMampuBelum;
@@ -3586,7 +3649,9 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
         ['Peserta Didik Laki-Laki (L)', totL],
         ['Peserta Didik Perempuan (P)', totP],
         ['Mampu · Tidak KIP/PIP', totMampuTidak],
-        ['Mampu · Penerima PIP/KIP', totMampuBantuan],
+        ['Mampu · Penerima PIP', totMampuPip],
+        ['Mampu · Penerima KIP', totMampuKip],
+        ['Total Keluarga Mampu', totMampuTidak + totMampuPip + totMampuKip],
         ['Kurang Mampu · PIP', totKmPip],
         ['Kurang Mampu · KIP', totKmKip],
         ['Kurang Mampu · Belum KIP/PIP', totKmBelum],
@@ -3640,7 +3705,8 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
         'Laki-Laki (L)',
         'Perempuan (P)',
         'Mampu · Tidak KIP/PIP',
-        'Mampu · PIP/KIP',
+        'Mampu · PIP',
+        'Mampu · KIP',
         'Kurang Mampu · PIP',
         'Kurang Mampu · KIP',
         'Kurang Mampu · Belum KIP/PIP',
@@ -3688,8 +3754,9 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
           agg ? agg.total : rekap.totalSiswa,
           agg ? agg.l : rekap.siswaL,
           agg ? agg.p : rekap.siswaP,
-          agg ? agg.mampuTidak : rekap.siswaMampu,
-          agg ? agg.mampuBantuan : 0,
+          agg ? agg.mampuTidak : rekap.mampuTidak ?? rekap.siswaMampu,
+          agg ? agg.mampuPip : rekap.mampuPip ?? 0,
+          agg ? agg.mampuKip : rekap.mampuKip ?? 0,
           kmPip,
           kmKip,
           kmBelum,
@@ -3704,7 +3771,7 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
       const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
       applySheetCols(ws, [
         6, 12, 34, 9, 10, 18, 22, 26, 22, 18, 20, 14, 20, 14, 14, 14, 14, 16, 16, 14, 18, 36,
-        12, 12, 12, 18, 14, 16, 16, 22, 16, 14, 14, 12, 12, 20,
+        12, 12, 12, 18, 14, 14, 16, 16, 22, 16, 14, 14, 12, 12, 20,
       ]);
       XLSX.utils.book_append_sheet(wb, ws, 'Identitas & Rekap Sekolah');
     }
