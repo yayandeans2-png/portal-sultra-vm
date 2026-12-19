@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { Building2, CheckCircle2, GraduationCap } from 'lucide-react';
 import { Jenjang } from '../../types/portal';
 import { formatNumber } from '../../utils/exportUtils';
 
@@ -16,6 +17,9 @@ export interface JenjangRowMetrics {
   mampuTidak: number;
   ruang: number;
   baik: number;
+  rusakRingan: number;
+  rusakSedang: number;
+  rusakBerat: number;
   rusak: number;
   usulanKurang: number;
 }
@@ -31,6 +35,9 @@ export interface JenjangTotalMetrics {
   mampuTidak: number;
   ruang: number;
   baik: number;
+  rusakRingan: number;
+  rusakSedang: number;
+  rusakBerat: number;
   rusak: number;
   usulanKurang: number;
 }
@@ -138,9 +145,27 @@ const RUANG_SERIES: SeriesDefinition[] = [
     barClass: 'bg-emerald-600',
   },
   {
-    key: 'rusak',
-    label: 'Ruang Rusak',
-    shortLabel: 'Rusak',
+    key: 'rusakRingan',
+    label: 'Rusak Ringan',
+    shortLabel: 'R. Ringan',
+    color: '#F59E0B',
+    textClass: 'text-amber-700',
+    dotClass: 'bg-amber-500',
+    barClass: 'bg-amber-500',
+  },
+  {
+    key: 'rusakSedang',
+    label: 'Rusak Sedang',
+    shortLabel: 'R. Sedang',
+    color: '#EA580C',
+    textClass: 'text-orange-700',
+    dotClass: 'bg-orange-600',
+    barClass: 'bg-orange-600',
+  },
+  {
+    key: 'rusakBerat',
+    label: 'Rusak Berat',
+    shortLabel: 'R. Berat',
     color: '#DC2626',
     textClass: 'text-red-700',
     dotClass: 'bg-red-600',
@@ -317,10 +342,12 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
     }
 
     if (chartMode === 'ruang') {
-      const totalR = total.baik + total.rusak;
+      const totalR = total.baik + total.rusakRingan + total.rusakSedang + total.rusakBerat;
       const denom = Math.max(1, totalR);
       const pctBaik = totalR > 0 ? (total.baik / denom) * 100 : 0;
-      const pctRusak = totalR > 0 ? (total.rusak / denom) * 100 : 0;
+      const pctRingan = totalR > 0 ? (total.rusakRingan / denom) * 100 : 0;
+      const pctSedang = totalR > 0 ? (total.rusakSedang / denom) * 100 : 0;
+      const pctBerat = totalR > 0 ? (total.rusakBerat / denom) * 100 : 0;
 
       const donutSegments: DonutSegment[] = [
         {
@@ -333,10 +360,28 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
           dotClass: 'bg-emerald-600',
         },
         {
-          key: 'rusak',
-          label: 'Ruang Rusak',
-          count: total.rusak,
-          pct: pctRusak,
+          key: 'rusakRingan',
+          label: 'Rusak Ringan',
+          count: total.rusakRingan,
+          pct: pctRingan,
+          color: '#F59E0B',
+          textClass: 'text-amber-700',
+          dotClass: 'bg-amber-500',
+        },
+        {
+          key: 'rusakSedang',
+          label: 'Rusak Sedang',
+          count: total.rusakSedang,
+          pct: pctSedang,
+          color: '#EA580C',
+          textClass: 'text-orange-700',
+          dotClass: 'bg-orange-600',
+        },
+        {
+          key: 'rusakBerat',
+          label: 'Rusak Berat',
+          count: total.rusakBerat,
+          pct: pctBerat,
           color: '#DC2626',
           textClass: 'text-red-700',
           dotClass: 'bg-red-600',
@@ -344,13 +389,15 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
       ];
 
       const groups: ColumnGroupDatum[] = rows.map((r) => {
-        const rTotal = r.baik + r.rusak;
+        const rTotal = r.baik + r.rusakRingan + r.rusakSedang + r.rusakBerat;
         const rBaik = rTotal > 0 ? (r.baik / rTotal) * 100 : 0;
-        const rRusak = rTotal > 0 ? (r.rusak / rTotal) * 100 : 0;
+        const rRingan = rTotal > 0 ? (r.rusakRingan / rTotal) * 100 : 0;
+        const rSedang = rTotal > 0 ? (r.rusakSedang / rTotal) * 100 : 0;
+        const rBerat = rTotal > 0 ? (r.rusakBerat / rTotal) * 100 : 0;
         return {
           jenjang: r.jenjang,
           subtitle: `${formatNumber(rTotal)} ruang`,
-          extraNote: `Usulan Kurang ${formatNumber(r.usulanKurang)}`,
+          extraNote: `Total Rusak ${formatNumber(r.rusak)} · Usulan ${formatNumber(r.usulanKurang)}`,
           bars: [
             {
               seriesKey: 'baik',
@@ -361,10 +408,26 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
               textClass: 'text-emerald-700',
             },
             {
-              seriesKey: 'rusak',
-              label: 'Ruang Rusak',
-              count: r.rusak,
-              pct: rRusak,
+              seriesKey: 'rusakRingan',
+              label: 'Rusak Ringan',
+              count: r.rusakRingan,
+              pct: rRingan,
+              barClass: 'bg-amber-500',
+              textClass: 'text-amber-700',
+            },
+            {
+              seriesKey: 'rusakSedang',
+              label: 'Rusak Sedang',
+              count: r.rusakSedang,
+              pct: rSedang,
+              barClass: 'bg-orange-600',
+              textClass: 'text-orange-700',
+            },
+            {
+              seriesKey: 'rusakBerat',
+              label: 'Rusak Berat',
+              count: r.rusakBerat,
+              pct: rBerat,
               barClass: 'bg-red-600',
               textClass: 'text-red-700',
             },
@@ -374,17 +437,17 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
 
       return {
         subtitle:
-          'Proporsi kondisi ruang baik dibanding ruang rusak (ringan, sedang, berat) beserta total usulan kekurangan.',
+          'Proporsi kondisi ruang baik dibanding rusak ringan, rusak sedang, dan rusak berat beserta total usulan kekurangan.',
         unit: 'ruang',
         series: RUANG_SERIES,
         donutSegments,
         defaultCenterKey: 'baik',
-        footerLeft: `Usulan Kurang ${formatNumber(total.usulanKurang)}`,
+        footerLeft: `Total Rusak ${formatNumber(total.rusak)} · Usulan ${formatNumber(total.usulanKurang)}`,
         footerRight: `${formatNumber(totalR)} ruang`,
         groups,
         yMax: 100,
         yTicks: [0, 25, 50, 75, 100],
-        isDenseBars: false,
+        isDenseBars: true,
       };
     }
 
@@ -494,49 +557,67 @@ export const JenjangAnalysisChart: React.FC<JenjangAnalysisChartProps> = ({
           <p className="text-xs text-slate-500 mt-0.5">{viewData.subtitle}</p>
         </div>
 
-        <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold self-start sm:self-auto shrink-0">
-          <button
-            type="button"
-            onClick={() => {
-              setHoveredSeries(null);
-              onChangeMode('bantuan');
-            }}
-            className={`px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              chartMode === 'bantuan'
-                ? 'bg-white text-[#1F4E78] shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
+        <div className="flex flex-col sm:items-end gap-1 self-start sm:self-auto shrink-0">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-[#1F4E78]/80">
+            Pilih Grafik Analisis
+          </span>
+          <div
+            role="tablist"
+            aria-label="Pilih mode grafik analisis"
+            className="inline-flex flex-wrap items-center gap-1.5 rounded-xl bg-sky-50 border border-sky-200 p-1 shadow-xs"
           >
-            Bantuan KIP/PIP
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setHoveredSeries(null);
-              onChangeMode('ruang');
-            }}
-            className={`px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              chartMode === 'ruang'
-                ? 'bg-white text-[#1F4E78] shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Kondisi Ruang
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setHoveredSeries(null);
-              onChangeMode('cakupan');
-            }}
-            className={`px-2.5 py-1.5 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-              chartMode === 'cakupan'
-                ? 'bg-white text-[#1F4E78] shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Cakupan Input
-          </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={chartMode === 'bantuan'}
+              onClick={() => {
+                setHoveredSeries(null);
+                onChangeMode('bantuan');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                chartMode === 'bantuan'
+                  ? 'bg-[#0D6EFD] text-white shadow-md ring-2 ring-[#0D6EFD]/25'
+                  : 'bg-white text-[#1F4E78] border border-sky-200/80 hover:bg-sky-100/70 hover:border-[#0D6EFD]/50 hover:text-[#0D6EFD]'
+              }`}
+            >
+              <GraduationCap className="w-3.5 h-3.5 shrink-0" />
+              Bantuan KIP/PIP
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={chartMode === 'ruang'}
+              onClick={() => {
+                setHoveredSeries(null);
+                onChangeMode('ruang');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                chartMode === 'ruang'
+                  ? 'bg-[#0D6EFD] text-white shadow-md ring-2 ring-[#0D6EFD]/25'
+                  : 'bg-white text-[#1F4E78] border border-sky-200/80 hover:bg-sky-100/70 hover:border-[#0D6EFD]/50 hover:text-[#0D6EFD]'
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5 shrink-0" />
+              Kondisi Ruang
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={chartMode === 'cakupan'}
+              onClick={() => {
+                setHoveredSeries(null);
+                onChangeMode('cakupan');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                chartMode === 'cakupan'
+                  ? 'bg-[#0D6EFD] text-white shadow-md ring-2 ring-[#0D6EFD]/25'
+                  : 'bg-white text-[#1F4E78] border border-sky-200/80 hover:bg-sky-100/70 hover:border-[#0D6EFD]/50 hover:text-[#0D6EFD]'
+              }`}
+            >
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              Cakupan Input
+            </button>
+          </div>
         </div>
       </div>
 

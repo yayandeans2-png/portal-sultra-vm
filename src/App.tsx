@@ -1411,7 +1411,14 @@ export function App() {
         onAdminInboxStatsChange={setAdminChatStats}
         onOpenCreateSchool={isAdmin ? handleOpenCreateSchoolFromAnywhere : undefined}
         onOpenOnlineOperators={
-          hasAdminViewAccess || operatorSession ? () => setOperatorOnlineModalOpen(true) : undefined
+          hasAdminViewAccess || operatorSession
+            ? () => {
+                setOperatorOnlineModalOpen(true);
+                if (!schoolsLoadedRef.current || schoolsDirtyRef.current) {
+                  void loadSchools(false);
+                }
+              }
+            : undefined
         }
       />
 
@@ -1429,6 +1436,12 @@ export function App() {
           isPresentationMode={isPresentationMode}
           currentOperatorNpsn={hasAdminViewAccess ? null : operatorSession?.npsn || null}
           onOpenSchoolForm={isAdmin ? handleOpenForm : undefined}
+          onOpenSchoolDetail={(npsn) => {
+            setQuickDetailNpsn(npsn);
+            if (!schoolsLoadedRef.current || schoolsDirtyRef.current) {
+              void loadSchools(false);
+            }
+          }}
           onChatOperator={isAdmin ? handleChatOnlineOperator : undefined}
           savedSchoolNpsns={savedSchoolNpsns}
         />

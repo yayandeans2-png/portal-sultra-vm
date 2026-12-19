@@ -420,6 +420,9 @@ export function DashboardRekapPage({
       mampuTidak: 0,
       ruang: 0,
       baik: 0,
+      rusakRingan: 0,
+      rusakSedang: 0,
+      rusakBerat: 0,
       rusak: 0,
       usulanKurang: 0,
     });
@@ -452,6 +455,9 @@ export function DashboardRekapPage({
       target.mampuTidak += mampuTidak;
       target.ruang += stats.totalRuang;
       target.baik += stats.ruangBaik;
+      target.rusakRingan += stats.ruangRusakRingan;
+      target.rusakSedang += stats.ruangRusakSedang;
+      target.rusakBerat += stats.ruangRusakBerat;
       target.rusak += stats.ruangRusakTotal;
       target.usulanKurang += stats.totalUsulanKurang;
     }
@@ -469,6 +475,9 @@ export function DashboardRekapPage({
         mampuTidak: acc.mampuTidak + r.mampuTidak,
         ruang: acc.ruang + r.ruang,
         baik: acc.baik + r.baik,
+        rusakRingan: acc.rusakRingan + r.rusakRingan,
+        rusakSedang: acc.rusakSedang + r.rusakSedang,
+        rusakBerat: acc.rusakBerat + r.rusakBerat,
         rusak: acc.rusak + r.rusak,
         usulanKurang: acc.usulanKurang + r.usulanKurang,
       }),
@@ -483,6 +492,9 @@ export function DashboardRekapPage({
         mampuTidak: 0,
         ruang: 0,
         baik: 0,
+        rusakRingan: 0,
+        rusakSedang: 0,
+        rusakBerat: 0,
         rusak: 0,
         usulanKurang: 0,
       }
@@ -531,6 +543,9 @@ export function DashboardRekapPage({
       let totalKm = 0;
       let ruang = 0;
       let baik = 0;
+      let rusakRingan = 0;
+      let rusakSedang = 0;
+      let rusakBerat = 0;
       let rusak = 0;
       let usulanKurang = 0;
 
@@ -550,6 +565,9 @@ export function DashboardRekapPage({
         totalKm += stats.rekapSiswa.totalKurangMampu;
         ruang += stats.totalRuang;
         baik += stats.ruangBaik;
+        rusakRingan += stats.ruangRusakRingan;
+        rusakSedang += stats.ruangRusakSedang;
+        rusakBerat += stats.ruangRusakBerat;
         rusak += stats.ruangRusakTotal;
         usulanKurang += stats.totalUsulanKurang;
       }
@@ -570,6 +588,9 @@ export function DashboardRekapPage({
         totalKm,
         ruang,
         baik,
+        rusakRingan,
+        rusakSedang,
+        rusakBerat,
         rusak,
         usulanKurang,
         schools: sentInKab.map((x) => x.rec),
@@ -658,6 +679,9 @@ export function DashboardRekapPage({
         totalKm: acc.totalKm + r.totalKm,
         ruang: acc.ruang + r.ruang,
         baik: acc.baik + r.baik,
+        rusakRingan: acc.rusakRingan + r.rusakRingan,
+        rusakSedang: acc.rusakSedang + r.rusakSedang,
+        rusakBerat: acc.rusakBerat + r.rusakBerat,
         rusak: acc.rusak + r.rusak,
         usulanKurang: acc.usulanKurang + r.usulanKurang,
       }),
@@ -674,6 +698,9 @@ export function DashboardRekapPage({
         totalKm: 0,
         ruang: 0,
         baik: 0,
+        rusakRingan: 0,
+        rusakSedang: 0,
+        rusakBerat: 0,
         rusak: 0,
         usulanKurang: 0,
       }
@@ -810,6 +837,12 @@ export function DashboardRekapPage({
           return x.stats.totalRuang;
         case 'baik':
           return x.stats.ruangBaik;
+        case 'rusakRingan':
+          return x.stats.ruangRusakRingan;
+        case 'rusakSedang':
+          return x.stats.ruangRusakSedang;
+        case 'rusakBerat':
+          return x.stats.ruangRusakBerat;
         case 'rusak':
           return x.stats.ruangRusakTotal;
         case 'usulan':
@@ -1747,7 +1780,10 @@ export function DashboardRekapPage({
       'Total Kurang Mampu',
       'Total Ruang',
       'Ruang Baik',
-      'Ruang Rusak',
+      'Rusak Ringan',
+      'Rusak Sedang',
+      'Rusak Berat',
+      'Total Ruang Rusak',
       'Usulan Kurang',
     ];
     const rows = target.map(({ rec, stats }, idx) => {
@@ -1774,6 +1810,9 @@ export function DashboardRekapPage({
         stats.rekapSiswa.totalKurangMampu,
         stats.totalRuang,
         stats.ruangBaik,
+        stats.ruangRusakRingan,
+        stats.ruangRusakSedang,
+        stats.ruangRusakBerat,
         stats.ruangRusakTotal,
         stats.totalUsulanKurang,
       ];
@@ -2987,6 +3026,15 @@ export function DashboardRekapPage({
             {formatNumber(provByJenjang.map.SMK.sekolah)} · SLB{' '}
             {formatNumber(provByJenjang.map.SLB.sekolah)}
           </p>
+          <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-1">
+            <span className="text-red-700 font-semibold">
+              Belum Input{' '}
+              {formatNumber(Math.max(0, masterCountByJenjang.total - provByJenjang.total.sekolah))}
+            </span>{' '}
+            (SMA {formatNumber(Math.max(0, masterCountByJenjang.SMA - provByJenjang.map.SMA.sekolah))}{' '}
+            · SMK {formatNumber(Math.max(0, masterCountByJenjang.SMK - provByJenjang.map.SMK.sekolah))}{' '}
+            · SLB {formatNumber(Math.max(0, masterCountByJenjang.SLB - provByJenjang.map.SLB.sekolah))})
+          </p>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-xl shadow-xs p-5">
@@ -2995,11 +3043,21 @@ export function DashboardRekapPage({
             {formatNumber(provByJenjang.total.totalSiswa)}
           </p>
           <p className="text-xs text-slate-600 mt-2 leading-snug">
-            Kurang Mampu{' '}
+            Mampu{' '}
             <span className="font-mono tabular-nums font-semibold text-slate-800">
-              {formatNumber(provByJenjang.total.totalKm)}
+              {formatNumber(provByJenjang.total.mampuTidak)}
             </span>{' '}
-            · Kurang Mampu Belum KIP/PIP{' '}
+            · Mampu KIP/PIP{' '}
+            <span className="font-mono tabular-nums font-semibold text-violet-700">
+              {formatNumber(provByJenjang.total.mampuBantuan)}
+            </span>{' '}
+            · Kurang Mampu{' '}
+            <span className="font-mono tabular-nums font-semibold text-slate-900">
+              {formatNumber(provByJenjang.total.totalKm)}
+            </span>
+          </p>
+          <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+            Kurang Mampu Belum KIP/PIP{' '}
             <strong className="font-mono tabular-nums text-amber-700">
               {formatNumber(provByJenjang.total.belum)}
             </strong>
@@ -3018,6 +3076,19 @@ export function DashboardRekapPage({
             ·{' '}
             <span className="text-red-700 font-semibold">
               Rusak {formatNumber(provByJenjang.total.rusak)}
+            </span>
+          </p>
+          <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-1">
+            <span className="text-amber-700 font-semibold">
+              Ringan {formatNumber(provByJenjang.total.rusakRingan)}
+            </span>{' '}
+            ·{' '}
+            <span className="text-orange-700 font-semibold">
+              Sedang {formatNumber(provByJenjang.total.rusakSedang)}
+            </span>{' '}
+            ·{' '}
+            <span className="text-red-700 font-semibold">
+              Berat {formatNumber(provByJenjang.total.rusakBerat)}
             </span>
           </p>
         </div>
@@ -3083,15 +3154,15 @@ export function DashboardRekapPage({
                   </th>
                   <th
                     onClick={() => toggleProvSort('pip')}
-                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                   >
-                    PIP{renderProvSortIcon('pip')}
+                    Kurang Mampu PIP{renderProvSortIcon('pip')}
                   </th>
                   <th
                     onClick={() => toggleProvSort('kip')}
-                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                   >
-                    KIP{renderProvSortIcon('kip')}
+                    Kurang Mampu KIP{renderProvSortIcon('kip')}
                   </th>
                   <th
                     onClick={() => toggleProvSort('belum')}
@@ -3118,10 +3189,32 @@ export function DashboardRekapPage({
                     Baik{renderProvSortIcon('baik')}
                   </th>
                   <th
+                    onClick={() => toggleProvSort('rusakRingan')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    title="Rusak Ringan"
+                  >
+                    R. Ringan{renderProvSortIcon('rusakRingan')}
+                  </th>
+                  <th
+                    onClick={() => toggleProvSort('rusakSedang')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    title="Rusak Sedang"
+                  >
+                    R. Sedang{renderProvSortIcon('rusakSedang')}
+                  </th>
+                  <th
+                    onClick={() => toggleProvSort('rusakBerat')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    title="Rusak Berat"
+                  >
+                    R. Berat{renderProvSortIcon('rusakBerat')}
+                  </th>
+                  <th
                     onClick={() => toggleProvSort('rusak')}
                     className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    title="Total Rusak (Ringan + Sedang + Berat)"
                   >
-                    Rusak{renderProvSortIcon('rusak')}
+                    Total Rusak{renderProvSortIcon('rusak')}
                   </th>
                   <th
                     onClick={() => toggleProvSort('usulanKurang')}
@@ -3165,7 +3258,16 @@ export function DashboardRekapPage({
                     <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700">
                       {formatNumber(r.baik)}
                     </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-700">
+                      {formatNumber(r.rusakRingan)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums text-orange-700">
+                      {formatNumber(r.rusakSedang)}
+                    </td>
                     <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-700">
+                      {formatNumber(r.rusakBerat)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-red-800">
                       {formatNumber(r.rusak)}
                     </td>
                     <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-amber-700">
@@ -3205,7 +3307,16 @@ export function DashboardRekapPage({
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-800">
                     {formatNumber(provByJenjang.total.baik)}
                   </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-800">
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
+                    {formatNumber(provByJenjang.total.rusakRingan)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-orange-800">
+                    {formatNumber(provByJenjang.total.rusakSedang)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-700">
+                    {formatNumber(provByJenjang.total.rusakBerat)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-900">
                     {formatNumber(provByJenjang.total.rusak)}
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
@@ -3317,15 +3428,15 @@ export function DashboardRekapPage({
                 </th>
                 <th
                   onClick={() => toggleKabSort('pip')}
-                  className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                 >
-                  PIP{renderKabSortIcon('pip')}
+                  Kurang Mampu PIP{renderKabSortIcon('pip')}
                 </th>
                 <th
                   onClick={() => toggleKabSort('kip')}
-                  className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                 >
-                  KIP{renderKabSortIcon('kip')}
+                  Kurang Mampu KIP{renderKabSortIcon('kip')}
                 </th>
                 <th
                   onClick={() => toggleKabSort('belum')}
@@ -3352,10 +3463,32 @@ export function DashboardRekapPage({
                   Baik{renderKabSortIcon('baik')}
                 </th>
                 <th
+                  onClick={() => toggleKabSort('rusakRingan')}
+                  className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  title="Rusak Ringan"
+                >
+                  R. Ringan{renderKabSortIcon('rusakRingan')}
+                </th>
+                <th
+                  onClick={() => toggleKabSort('rusakSedang')}
+                  className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  title="Rusak Sedang"
+                >
+                  R. Sedang{renderKabSortIcon('rusakSedang')}
+                </th>
+                <th
+                  onClick={() => toggleKabSort('rusakBerat')}
+                  className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  title="Rusak Berat"
+                >
+                  R. Berat{renderKabSortIcon('rusakBerat')}
+                </th>
+                <th
                   onClick={() => toggleKabSort('rusak')}
                   className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  title="Total Rusak (Ringan + Sedang + Berat)"
                 >
-                  Rusak{renderKabSortIcon('rusak')}
+                  Total Rusak{renderKabSortIcon('rusak')}
                 </th>
                 <th
                   onClick={() => toggleKabSort('usulanKurang')}
@@ -3421,7 +3554,16 @@ export function DashboardRekapPage({
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700">
                     {formatNumber(r.baik)}
                   </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-700">
+                    {formatNumber(r.rusakRingan)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-orange-700">
+                    {formatNumber(r.rusakSedang)}
+                  </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-700">
+                    {formatNumber(r.rusakBerat)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-red-800">
                     {formatNumber(r.rusak)}
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-amber-700">
@@ -3473,7 +3615,16 @@ export function DashboardRekapPage({
                 <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-800">
                   {formatNumber(kabGrandTotal.baik)}
                 </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-800">
+                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
+                  {formatNumber(kabGrandTotal.rusakRingan)}
+                </td>
+                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-orange-800">
+                  {formatNumber(kabGrandTotal.rusakSedang)}
+                </td>
+                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-700">
+                  {formatNumber(kabGrandTotal.rusakBerat)}
+                </td>
+                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-900">
                   {formatNumber(kabGrandTotal.rusak)}
                 </td>
                 <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
@@ -4775,15 +4926,15 @@ export function DashboardRekapPage({
                   </th>
                   <th
                     onClick={() => toggleSort('pip')}
-                    className="py-2.5 px-2.5 font-semibold text-right cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-2.5 font-semibold text-right cursor-pointer leading-tight max-w-[96px] select-none hover:bg-[#173B5B] transition-colors"
                   >
-                    PIP {renderSortIcon('pip')}
+                    Kurang Mampu PIP {renderSortIcon('pip')}
                   </th>
                   <th
                     onClick={() => toggleSort('kip')}
-                    className="py-2.5 px-2.5 font-semibold text-right cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-2.5 font-semibold text-right cursor-pointer leading-tight max-w-[96px] select-none hover:bg-[#173B5B] transition-colors"
                   >
-                    KIP {renderSortIcon('kip')}
+                    Kurang Mampu KIP {renderSortIcon('kip')}
                   </th>
                   <th
                     onClick={() => toggleSort('belum')}
@@ -4810,10 +4961,32 @@ export function DashboardRekapPage({
                     Baik {renderSortIcon('baik')}
                   </th>
                   <th
+                    onClick={() => toggleSort('rusakRingan')}
+                    className="py-2.5 px-2.5 font-semibold text-right cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
+                    title="Rusak Ringan"
+                  >
+                    R. Ringan {renderSortIcon('rusakRingan')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('rusakSedang')}
+                    className="py-2.5 px-2.5 font-semibold text-right cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
+                    title="Rusak Sedang"
+                  >
+                    R. Sedang {renderSortIcon('rusakSedang')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('rusakBerat')}
+                    className="py-2.5 px-2.5 font-semibold text-right cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
+                    title="Rusak Berat"
+                  >
+                    R. Berat {renderSortIcon('rusakBerat')}
+                  </th>
+                  <th
                     onClick={() => toggleSort('rusak')}
                     className="py-2.5 px-2.5 font-semibold text-right cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
+                    title="Total Rusak (Ringan + Sedang + Berat)"
                   >
-                    Rusak {renderSortIcon('rusak')}
+                    Total Rusak {renderSortIcon('rusak')}
                   </th>
                   <th
                     onClick={() => toggleSort('usulan')}
@@ -4827,7 +5000,7 @@ export function DashboardRekapPage({
               <tbody className="divide-y divide-slate-100">
                 {filteredSchoolsTab.length === 0 ? (
                   <tr>
-                    <td colSpan={canViewAdminData ? 14 : 13} className="py-10 text-center text-slate-500">
+                    <td colSpan={canViewAdminData ? 17 : 16} className="py-10 text-center text-slate-500">
                       Belum ada data sekolah.
                     </td>
                   </tr>
@@ -4893,7 +5066,16 @@ export function DashboardRekapPage({
                       <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-emerald-700">
                         {formatNumber(stats.ruangBaik)}
                       </td>
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-amber-700">
+                        {formatNumber(stats.ruangRusakRingan)}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-orange-700">
+                        {formatNumber(stats.ruangRusakSedang)}
+                      </td>
                       <td className="py-2.5 px-2.5 text-right font-mono tabular-nums text-red-700">
+                        {formatNumber(stats.ruangRusakBerat)}
+                      </td>
+                      <td className="py-2.5 px-2.5 text-right font-mono tabular-nums font-semibold text-red-800">
                         {formatNumber(stats.ruangRusakTotal)}
                       </td>
                       <td className="py-2.5 px-2.5 text-right font-mono tabular-nums font-semibold text-amber-700">
@@ -6812,7 +6994,10 @@ export function DashboardRekapPage({
           isPresentationMode={isPresentationMode}
           onOpenSchoolForm={isAdmin ? (jenjang, npsn) => onOpenForm(jenjang, npsn) : undefined}
           onOpenSchoolDetail={(npsn) => {
-            const found = schoolByNpsn.get(npsn);
+            const clean = npsn.replace(/\D/g, '');
+            const found =
+              schoolByNpsn.get(npsn) ||
+              schools.find((s) => s.npsn.replace(/\D/g, '') === clean);
             if (found) openDetailModal(found, 'identitas');
           }}
           onChatOperator={isAdmin ? onChatOperator : undefined}

@@ -58,9 +58,36 @@ export function OnlineOperatorsModal({
   savedSchoolNpsns,
 }: OnlineOperatorsModalProps) {
   const isViewerOrAdmin = isAdmin || isPresentationMode;
-  const showActionColumn = isAdmin || (isPresentationMode && Boolean(onOpenSchoolDetail));
+  const showActionColumn =
+    isAdmin || Boolean(onOpenSchoolDetail);
   const [filterMode, setFilterMode] = useState<'all' | 'inputting' | 'online'>('all');
   const [search, setSearch] = useState('');
+  const [unsavedNotice, setUnsavedNotice] = useState<OperatorPresenceRecord | null>(null);
+
+  const normalizedSavedNpsns = useMemo(() => {
+    const set = new Set<string>();
+    if (!savedSchoolNpsns) return set;
+    for (const n of savedSchoolNpsns) {
+      set.add(n);
+      const clean = n.replace(/\D/g, '');
+      if (clean) set.add(clean);
+    }
+    return set;
+  }, [savedSchoolNpsns]);
+
+  const hasSavedSchool = (npsn: string) =>
+    normalizedSavedNpsns.has(npsn) || normalizedSavedNpsns.has(npsn.replace(/\D/g, ''));
+
+  const handleOpenDetailForOp = (op: OperatorPresenceRecord) => {
+    if (!onOpenSchoolDetail) return;
+    if (hasSavedSchool(op.npsn)) {
+      setUnsavedNotice(null);
+      onClose();
+      onOpenSchoolDetail(op.npsn);
+    } else {
+      setUnsavedNotice(op);
+    }
+  };
 
   const referenceMs = lastCheckedMs ?? Date.now();
 
@@ -148,6 +175,39 @@ export function OnlineOperatorsModal({
               {errorMsg && (
                 <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
                   {errorMsg}
+                </div>
+              )}
+
+              {unsavedNotice && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    <strong>{unsavedNotice.namaSekolah || `Sekolah ${unsavedNotice.npsn}`}</strong>{' '}
+                    ({unsavedNotice.npsn}) belum mengirim/menyimpan data ke database sehingga rincian
+                    detail sekolah belum tersedia.
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {isAdmin && onOpenSchoolForm && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const target = unsavedNotice;
+                          setUnsavedNotice(null);
+                          onClose();
+                          onOpenSchoolForm(target.jenjang, target.npsn);
+                        }}
+                        className="px-2.5 py-1 rounded-md bg-[#0D6EFD] hover:bg-[#0B5ED7] text-white text-[11px] font-semibold"
+                      >
+                        Buka Form
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setUnsavedNotice(null)}
+                      className="px-2 py-1 rounded-md text-amber-800 hover:bg-amber-100 text-[11px] font-semibold"
+                    >
+                      Tutup
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -283,13 +343,22 @@ export function OnlineOperatorsModal({
                       <tbody className="divide-y divide-slate-100">
                         {filtered.map((op) => {
                           const isInputting = op.activity === 'inputting';
-                          const hasSavedRecord = savedSchoolNpsns ? savedSchoolNpsns.has(op.npsn) : false;
+                          const hasSavedRecord = hasSavedSchool(op.npsn);
                           const isSelf = Boolean(currentOperatorNpsn && op.npsn === currentOperatorNpsn);
+                          const canClickRow = Boolean(onOpenSchoolDetail);
                           return (
                             <tr
                               key={op.npsn}
+                              onClick={canClickRow ? () => handleOpenDetailForOp(op) : undefined}
+                              title={
+                                hasSavedRecord
+                                  ? `Klik untuk melihat detail ${op.namaSekolah || op.npsn}`
+                                  : 'Sekolah ini belum menyimpan data'
+                              }
                               className={`transition-colors ${
-                                isSelf ? 'bg-sky-50/75 hover:bg-sky-50' : 'hover:bg-sky-50/40'
+                                canClickRow ? 'cursor-pointer' : ''
+                              } ${
+                                isSelf ? 'bg-sky-50/75 hover:bg-sky-100/70' : 'hover:bg-sky-50/60'
                               }`}
                             >
                               <td className="py-2.5 px-3 whitespace-nowrap">
@@ -310,10 +379,23 @@ export function OnlineOperatorsModal({
                               </td>
                               <td className="py-2.5 px-3">
                                 <div className="font-semibold text-slate-900 leading-snug flex flex-wrap items-center gap-1.5">
-                                  <span>{op.namaSekolah || `Sekolah ${op.npsn}`}</span>
+                                  <span
+                                    className={
+                                      hasSavedRecord && onOpenSchoolDetail
+                                        ? 'text-[#1F4E78] hover:text-[#0D6EFD] hover:underline'
+                                        : ''
+                                    }
+                                  >
+                                    {op.namaSekolah || `Sekolah ${op.npsn}`}
+                                  </span>
                                   {isSelf && (
                                     <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-bold bg-[#1F4E78] text-white">
                                       Anda
+                                    </span>
+                                  )}
+                                  {!hasSavedRecord && (
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-50 text-amber-700 border border-amber-200">
+                                      Belum Kirim
                                     </span>
                                   )}
                                 </div>
@@ -337,7 +419,10 @@ export function OnlineOperatorsModal({
                                 </span>
                               </td>
                               {showActionColumn && (
-                                <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                <td
+                                  className="py-2.5 px-3 text-right whitespace-nowrap"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
                                   <div className="inline-flex items-center gap-1.5">
                                     {isAdmin && onChatOperator && (
                                       <button
@@ -356,10 +441,7 @@ export function OnlineOperatorsModal({
                                     {hasSavedRecord && onOpenSchoolDetail && (
                                       <button
                                         type="button"
-                                        onClick={() => {
-                                          onClose();
-                                          onOpenSchoolDetail(op.npsn);
-                                        }}
+                                        onClick={() => handleOpenDetailForOp(op)}
                                         className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-[#1F4E78] bg-sky-50 border border-sky-200 hover:bg-sky-100 rounded-md"
                                       >
                                         <Eye className="w-3 h-3" />
