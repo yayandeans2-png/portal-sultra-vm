@@ -267,6 +267,7 @@ export function DashboardRekapPage({
     peralatan: new Set(),
     usulan: new Set(),
     ekskul: new Set(),
+    tracking: new Set(),
   });
   const [exportMode, setExportMode] = useState<'all' | 'selected'>('all');
 
@@ -1965,11 +1966,20 @@ export function DashboardRekapPage({
 
   const handleExportTracking = (format: 'xlsx' | 'csv') => {
     if (!canViewAdminData) return;
-    if (trackingRows.length === 0) {
-      setBannerMsg('Belum ada data Rusak & Kebutuhan yang dapat diekspor.');
+    const sel = selectedIds.tracking || new Set<string>();
+    const target =
+      exportMode === 'selected' ? trackingRows.filter((x) => sel.has(x.id)) : trackingRows;
+    if (target.length === 0) {
+      setBannerMsg(
+        exportMode === 'selected'
+          ? 'Belum ada baris Rusak & Kebutuhan yang dicentang untuk diekspor.'
+          : 'Belum ada data Rusak & Kebutuhan yang dapat diekspor.'
+      );
       return;
     }
     const dateTag = new Date().toISOString().slice(0, 10);
+    const scopeTag =
+      exportMode === 'selected' ? `Terpilih_${target.length}_Item` : 'Sultra';
     const headers = [
       'NPSN',
       'Nama Sekolah',
@@ -1981,7 +1991,7 @@ export function DashboardRekapPage({
       'Total Rusak',
       'Total Dibutuhkan',
     ];
-    const rows = trackingRows.map((x) => [
+    const rows = target.map((x) => [
       x.rec.npsn,
       x.rec.identitas.namaSekolah,
       x.rec.identitas.jenjang,
@@ -1994,13 +2004,13 @@ export function DashboardRekapPage({
     ]);
     if (format === 'xlsx') {
       exportRowsToExcel(
-        `Tracking_Rusak_Kebutuhan_Sultra_${dateTag}.xlsx`,
+        `Tracking_Rusak_Kebutuhan_${scopeTag}_${dateTag}.xlsx`,
         'Rusak_Kebutuhan',
         headers,
         rows
       );
     } else {
-      exportRowsToCsv(`Tracking_Rusak_Kebutuhan_Sultra_${dateTag}.csv`, headers, rows);
+      exportRowsToCsv(`Tracking_Rusak_Kebutuhan_${scopeTag}_${dateTag}.csv`, headers, rows);
     }
   };
 
@@ -3782,47 +3792,74 @@ export function DashboardRekapPage({
                 </button>
               </div>
             )}
-            {activeDetailTab === 'tracking' && (
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="text-xs font-mono tabular-nums text-slate-700 mr-1">
-                  Item <strong>{formatNumber(trackingRows.length)}</strong> · Total Rusak{' '}
-                  <strong className="text-red-700">{formatNumber(trackingTotals.rusak)}</strong> ·
-                  Total Dibutuhkan{' '}
-                  <strong className="text-amber-700">{formatNumber(trackingTotals.butuh)}</strong>
-                  {trackingJenis === 'semua' && (
+            {activeDetailTab === 'tracking' && (() => {
+              const selTracking = selectedIds.tracking || new Set<string>();
+              const selectedVisibleCount = trackingRows.filter((x) => selTracking.has(x.id)).length;
+              return (
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="text-xs font-mono tabular-nums text-slate-700 mr-1">
+                    Item <strong>{formatNumber(trackingRows.length)}</strong> · Total Rusak{' '}
+                    <strong className="text-red-700">{formatNumber(trackingTotals.rusak)}</strong> ·
+                    Total Dibutuhkan{' '}
+                    <strong className="text-amber-700">{formatNumber(trackingTotals.butuh)}</strong>
+                    {trackingJenis === 'semua' && (
+                      <>
+                        {' '}
+                        · Total Gabungan{' '}
+                        <strong className="text-[#1F4E78]">
+                          {formatNumber(trackingTotals.gabungan)}
+                        </strong>
+                      </>
+                    )}
+                  </div>
+                  {canViewAdminData && (
                     <>
-                      {' '}
-                      · Total Gabungan{' '}
-                      <strong className="text-[#1F4E78]">
-                        {formatNumber(trackingTotals.gabungan)}
-                      </strong>
+                      <span className="text-xs text-slate-600 font-mono tabular-nums">
+                        Terpilih:{' '}
+                        <strong className="text-[#1F4E78]">
+                          {formatNumber(selectedVisibleCount)}
+                        </strong>{' '}
+                        / {formatNumber(trackingRows.length)}
+                      </span>
+                      <select
+                        value={exportMode}
+                        onChange={(e) => setExportMode(e.target.value as 'all' | 'selected')}
+                        className="px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg outline-none focus:border-[#0D6EFD]"
+                      >
+                        <option value="all">Semua Data (Sesuai Filter)</option>
+                        <option value="selected">
+                          Hanya Data Dicentang ({formatNumber(selectedVisibleCount)})
+                        </option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={
+                          trackingRows.length === 0 ||
+                          (exportMode === 'selected' && selectedVisibleCount === 0)
+                        }
+                        onClick={() => handleExportTracking('xlsx')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#173B5B] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        Export Excel (.xlsx)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          trackingRows.length === 0 ||
+                          (exportMode === 'selected' && selectedVisibleCount === 0)
+                        }
+                        onClick={() => handleExportTracking('csv')}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1F4E78] bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        CSV
+                      </button>
                     </>
                   )}
                 </div>
-                {canViewAdminData && (
-                  <>
-                    <button
-                      type="button"
-                      disabled={trackingRows.length === 0}
-                      onClick={() => handleExportTracking('xlsx')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#173B5B] disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      <FileSpreadsheet className="w-3.5 h-3.5" />
-                      Export Excel (.xlsx)
-                    </button>
-                    <button
-                      type="button"
-                      disabled={trackingRows.length === 0}
-                      onClick={() => handleExportTracking('csv')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1F4E78] bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Export CSV
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
+              );
+            })()}
           </div>
         </div>
 
@@ -5462,6 +5499,24 @@ export function DashboardRekapPage({
             <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
                 <tr>
+                  {canViewAdminData && (
+                    <th className="py-2.5 px-3 w-10 text-center">
+                      <input
+                        type="checkbox"
+                        aria-label="Pilih semua item Rusak & Kebutuhan"
+                        checked={
+                          trackingRows.length > 0 &&
+                          trackingRows.every((x) => selectedIds.tracking?.has(x.id))
+                        }
+                        onChange={() =>
+                          toggleAllCheckboxes(
+                            'tracking',
+                            trackingRows.map((x) => x.id)
+                          )
+                        }
+                      />
+                    </th>
+                  )}
                   <th
                     onClick={() => toggleSort('trkSekolah')}
                     className="py-2.5 px-3 font-semibold cursor-pointer whitespace-nowrap select-none hover:bg-[#173B5B] transition-colors"
@@ -5504,7 +5559,7 @@ export function DashboardRekapPage({
               <tbody className="divide-y divide-slate-100">
                 {trackingRows.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-500">
+                    <td colSpan={canViewAdminData ? 8 : 7} className="py-10 text-center text-slate-500">
                       Tidak ada temuan kerusakan atau kebutuhan pada filter ini.
                     </td>
                   </tr>
@@ -5515,6 +5570,19 @@ export function DashboardRekapPage({
                       onClick={() => openDetailModal(row.rec, row.targetSubTab)}
                       className="hover:bg-sky-50/50 cursor-pointer"
                     >
+                      {canViewAdminData && (
+                        <td
+                          className="py-2.5 px-3 text-center"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            aria-label={`Pilih ${row.namaItem} - ${row.rec.identitas.namaSekolah}`}
+                            checked={selectedIds.tracking?.has(row.id) || false}
+                            onChange={() => toggleRowCheckbox('tracking', row.id)}
+                          />
+                        </td>
+                      )}
                       <td className="py-2.5 px-3">
                         <div className="font-semibold text-slate-900">
                           {row.rec.identitas.namaSekolah}
@@ -5555,7 +5623,7 @@ export function DashboardRekapPage({
                 )}
                 {trackingRows.length > 0 && (
                   <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300 sticky bottom-0">
-                    <td colSpan={4} className="py-2.5 px-3 text-[#1F4E78]">
+                    <td colSpan={canViewAdminData ? 5 : 4} className="py-2.5 px-3 text-[#1F4E78]">
                       TOTAL ({formatNumber(trackingRows.length)} item)
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums text-red-800">
