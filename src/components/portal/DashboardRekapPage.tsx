@@ -236,6 +236,10 @@ export function DashboardRekapPage({
     key: 'kabupatenKota',
     dir: 'asc',
   });
+  const [kabRuangSort, setKabRuangSort] = useState<{ key: string; dir: SortDir }>({
+    key: 'kabupatenKota',
+    dir: 'asc',
+  });
   const [selectedKabModal, setSelectedKabModal] = useState<string | null>(null);
 
   // Modal Detail Sekolah
@@ -582,6 +586,7 @@ export function DashboardRekapPage({
       let mampuPip = 0;
       let mampuKip = 0;
       let mampuBantuan = 0;
+      let totalMampu = 0;
       let pip = 0;
       let kip = 0;
       let belum = 0;
@@ -595,7 +600,10 @@ export function DashboardRekapPage({
       let usulanKurang = 0;
 
       for (const { stats } of sentInKab) {
-        const siswaMampu = Math.max(0, Number(stats.rekapSiswa.siswaMampu) || 0);
+        const siswaMampu = Math.max(
+          0,
+          stats.rekapSiswa.totalSiswa - stats.rekapSiswa.totalKurangMampu
+        );
         const mPip = Math.min(siswaMampu, Math.max(0, Number(stats.rekapSiswa.mampuPip) || 0));
         const mKip = Math.min(
           Math.max(0, siswaMampu - mPip),
@@ -611,6 +619,7 @@ export function DashboardRekapPage({
         mampuPip += mPip;
         mampuKip += mKip;
         mampuBantuan += mBantuan;
+        totalMampu += siswaMampu;
         pip += stats.rekapSiswa.kurangMampuPip;
         kip += stats.rekapSiswa.kurangMampuKip;
         belum += stats.rekapSiswa.kurangMampuBelum;
@@ -636,6 +645,7 @@ export function DashboardRekapPage({
         mampuPip,
         mampuKip,
         mampuBantuan,
+        totalMampu,
         pip,
         kip,
         belum,
@@ -751,6 +761,39 @@ export function DashboardRekapPage({
     });
   }, [kabRows, kabSort]);
 
+  const toggleKabRuangSort = (key: string, defaultDir: SortDir = 'desc') => {
+    setKabRuangSort((prev) =>
+      prev.key === key
+        ? { key, dir: prev.dir === 'asc' ? 'desc' : 'asc' }
+        : { key, dir: defaultDir }
+    );
+  };
+
+  const renderKabRuangSortIcon = (key: string) => {
+    if (kabRuangSort.key !== key) {
+      return <ArrowUpDown className="w-3 h-3 opacity-65 inline-block ml-1 shrink-0 align-middle" />;
+    }
+    return kabRuangSort.dir === 'asc' ? (
+      <ArrowUp className="w-3 h-3 text-amber-300 inline-block ml-1 shrink-0 align-middle" />
+    ) : (
+      <ArrowDown className="w-3 h-3 text-amber-300 inline-block ml-1 shrink-0 align-middle" />
+    );
+  };
+
+  const sortedKabRuangRows = useMemo(() => {
+    const key = kabRuangSort.key as keyof (typeof kabRows)[number];
+    const mult = kabRuangSort.dir === 'asc' ? 1 : -1;
+    return [...kabRows].sort((a, b) => {
+      const va = a[key];
+      const vb = b[key];
+      if (typeof va === 'number' && typeof vb === 'number') {
+        if (va !== vb) return (va - vb) * mult;
+        return a.kabupatenKota.localeCompare(b.kabupatenKota, 'id');
+      }
+      return String(va).localeCompare(String(vb), 'id') * mult;
+    });
+  }, [kabRows, kabRuangSort]);
+
   const kabGrandTotal = useMemo(() => {
     return kabRows.reduce(
       (acc, r) => ({
@@ -762,6 +805,7 @@ export function DashboardRekapPage({
         mampuPip: acc.mampuPip + r.mampuPip,
         mampuKip: acc.mampuKip + r.mampuKip,
         mampuBantuan: acc.mampuBantuan + r.mampuBantuan,
+        totalMampu: acc.totalMampu + r.totalMampu,
         pip: acc.pip + r.pip,
         kip: acc.kip + r.kip,
         belum: acc.belum + r.belum,
@@ -783,6 +827,7 @@ export function DashboardRekapPage({
         mampuPip: 0,
         mampuKip: 0,
         mampuBantuan: 0,
+        totalMampu: 0,
         pip: 0,
         kip: 0,
         belum: 0,
@@ -3551,313 +3596,419 @@ export function DashboardRekapPage({
         />
       </section>
 
-      {/* D. REKAP 17 KABUPATEN / KOTA (INTERAKTIF KLIK WILAYAH) */}
-      <section className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-bold text-[#1F4E78]">
-              Rekapitulasi 17 Kabupaten / Kota Provinsi Sulawesi Tenggara
-            </h3>
-            <p className="text-xs text-slate-500 mt-0.5">
-              Klik baris Kabupaten / Kota mana saja untuk melihat daftar sekolah di wilayah
-              tersebut.
-            </p>
+      {/* D. REKAP 17 KABUPATEN / KOTA (DIPISAHKAN: TABEL PESERTA DIDIK & TABEL GEDUNG/RUANG) */}
+      <section className="space-y-5">
+        {/* Tabel 1: Rekapitulasi Peserta Didik 17 Kabupaten / Kota */}
+        <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-[#1F4E78]">
+                Rekapitulasi Peserta Didik 17 Kabupaten / Kota Provinsi Sulawesi Tenggara
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Klik baris Kabupaten / Kota mana saja untuk melihat daftar sekolah di wilayah
+                tersebut.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <select
+                value={kabFilterJenjang}
+                onChange={(e) => setKabFilterJenjang(e.target.value as 'Semua' | Jenjang)}
+                className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg outline-none focus:border-[#0D6EFD]"
+              >
+                <option value="Semua">Semua Satuan Pendidikan</option>
+                <option value="SMA">Khusus SMA</option>
+                <option value="SMK">Khusus SMK</option>
+                <option value="SLB">Khusus SLB</option>
+              </select>
+
+              <div className="relative w-56">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={kabSearch}
+                  onChange={(e) => setKabSearch(e.target.value)}
+                  placeholder="Cari kabupaten/kota..."
+                  className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg outline-none focus:border-[#0D6EFD]"
+                />
+              </div>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            <select
-              value={kabFilterJenjang}
-              onChange={(e) => setKabFilterJenjang(e.target.value as 'Semua' | Jenjang)}
-              className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg outline-none focus:border-[#0D6EFD]"
-            >
-              <option value="Semua">Semua Satuan Pendidikan</option>
-              <option value="SMA">Khusus SMA</option>
-              <option value="SMK">Khusus SMK</option>
-              <option value="SLB">Khusus SLB</option>
-            </select>
-
-            <div className="relative w-56">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={kabSearch}
-                onChange={(e) => setKabSearch(e.target.value)}
-                placeholder="Cari kabupaten/kota..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg outline-none focus:border-[#0D6EFD]"
-              />
-            </div>
+          <div className="max-h-[480px] overflow-auto">
+            <table className="w-full text-left border-collapse text-[11px] sm:text-xs">
+              <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
+                <tr>
+                  <th
+                    onClick={() => toggleKabSort('kabupatenKota', 'asc')}
+                    className="py-2.5 px-2.5 font-semibold min-w-[140px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Kabupaten / Kota{renderKabSortIcon('kabupatenKota')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabSort('patokan')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[96px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Satuan Pendidikan{renderKabSortIcon('patokan')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabSort('kirimData')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[110px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Satuan Pendidikan Sudah Input{renderKabSortIcon('kirimData')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabSort('belumKirim')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[110px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Satuan Pendidikan Belum Input{renderKabSortIcon('belumKirim')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabSort('totalSiswa')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Total Siswa{renderKabSortIcon('totalSiswa')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabSort('mampuTidak')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[100px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Siswa Mampu Non KIP/PIP{renderKabSortIcon('mampuTidak')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabSort('mampuKip')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[88px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Siswa Mampu KIP{renderKabSortIcon('mampuKip')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabSort('mampuPip')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[88px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Siswa Mampu PIP{renderKabSortIcon('mampuPip')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabSort('totalMampu')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Total Siswa Mampu{renderKabSortIcon('totalMampu')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabSort('kip')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Kurang Mampu KIP{renderKabSortIcon('kip')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabSort('pip')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Kurang Mampu PIP{renderKabSortIcon('pip')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabSort('belum')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[104px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Kurang Mampu Belum KIP/PIP{renderKabSortIcon('belum')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabSort('totalKm')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[96px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Total Kurang Mampu{renderKabSortIcon('totalKm')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {sortedKabRows.map((r) => (
+                  <tr
+                    key={r.kabupatenKota}
+                    onClick={() => setSelectedKabModal(r.kabupatenKota)}
+                    className="hover:bg-sky-50/70 cursor-pointer transition-colors"
+                  >
+                    <td className="py-2.5 px-2.5 font-semibold text-[#1F4E78] hover:underline whitespace-nowrap">
+                      {r.kabupatenKota}
+                    </td>
+                    <td
+                      className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600"
+                      title={r.rincianPatokan}
+                    >
+                      {formatNumber(r.patokan)}
+                    </td>
+                    <td
+                      className="py-2.5 px-2 text-right font-mono tabular-nums font-bold text-[#0D6EFD]"
+                      title={r.rincianKirim}
+                    >
+                      {formatNumber(r.kirimData)}
+                    </td>
+                    <td
+                      className={`py-2.5 px-2 text-right font-mono tabular-nums font-bold ${
+                        r.belumKirim > 0 ? 'text-red-600' : 'text-emerald-600'
+                      }`}
+                    >
+                      {formatNumber(r.belumKirim)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold">
+                      {formatNumber(r.totalSiswa)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600">
+                      {formatNumber(r.mampuTidak)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-pink-700">
+                      {formatNumber(r.mampuKip)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-violet-700">
+                      {formatNumber(r.mampuPip)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-emerald-700">
+                      {formatNumber(r.totalMampu)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700">
+                      {formatNumber(r.kip)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
+                      {formatNumber(r.pip)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-amber-700">
+                      {formatNumber(r.belum)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-slate-900">
+                      {formatNumber(r.totalKm)}
+                    </td>
+                  </tr>
+                ))}
+                <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300 sticky bottom-0">
+                  <td className="py-2.5 px-2.5 text-[#1F4E78]">TOTAL PROVINSI</td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                    {formatNumber(kabGrandTotal.patokan)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
+                    {formatNumber(kabGrandTotal.kirimData)}
+                  </td>
+                  <td
+                    className={`py-2.5 px-2 text-right font-mono tabular-nums ${
+                      kabGrandTotal.belumKirim > 0 ? 'text-red-700' : 'text-emerald-700'
+                    }`}
+                  >
+                    {formatNumber(kabGrandTotal.belumKirim)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                    {formatNumber(kabGrandTotal.totalSiswa)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700">
+                    {formatNumber(kabGrandTotal.mampuTidak)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-pink-800">
+                    {formatNumber(kabGrandTotal.mampuKip)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-violet-800">
+                    {formatNumber(kabGrandTotal.mampuPip)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-800">
+                    {formatNumber(kabGrandTotal.totalMampu)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                    {formatNumber(kabGrandTotal.kip)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                    {formatNumber(kabGrandTotal.pip)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
+                    {formatNumber(kabGrandTotal.belum)}
+                  </td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                    {formatNumber(kabGrandTotal.totalKm)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
-        <div className="max-h-[480px] overflow-auto">
-          <table className="w-full text-left border-collapse text-[11px] sm:text-xs">
-            <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
-              <tr>
-                <th
-                  onClick={() => toggleKabSort('kabupatenKota', 'asc')}
-                  className="py-2.5 px-2.5 font-semibold min-w-[140px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                >
-                  Kabupaten / Kota{renderKabSortIcon('kabupatenKota')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('patokan')}
-                  className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                >
-                  Satuan Pendidikan{renderKabSortIcon('patokan')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('kirimData')}
-                  className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                >
-                  Kirim Data{renderKabSortIcon('kirimData')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('belumKirim')}
-                  className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                >
-                  Belum Kirim{renderKabSortIcon('belumKirim')}
-                </th>
-                <th className="py-2.5 px-2 font-semibold leading-tight">
-                  Rincian Satuan Pendidikan
-                </th>
-                <th className="py-2.5 px-2 font-semibold leading-tight">Rincian Kirim</th>
-                <th
-                  onClick={() => toggleKabSort('totalSiswa')}
-                  className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                >
-                  Total Siswa{renderKabSortIcon('totalSiswa')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('mampuTidak')}
-                  className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
-                >
-                  Mampu{renderKabSortIcon('mampuTidak')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('mampuPip')}
-                  className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[84px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                >
-                  Mampu PIP{renderKabSortIcon('mampuPip')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('mampuKip')}
-                  className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[84px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                >
-                  Mampu KIP{renderKabSortIcon('mampuKip')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('pip')}
-                  className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                >
-                  Kurang Mampu PIP{renderKabSortIcon('pip')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('kip')}
-                  className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                >
-                  Kurang Mampu KIP{renderKabSortIcon('kip')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('belum')}
-                  className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[96px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                >
-                  Kurang Mampu Belum KIP/PIP{renderKabSortIcon('belum')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('totalKm')}
-                  className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                >
-                  Total KM{renderKabSortIcon('totalKm')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('ruang')}
-                  className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
-                >
-                  Ruang{renderKabSortIcon('ruang')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('baik')}
-                  className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
-                >
-                  Baik{renderKabSortIcon('baik')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('rusakRingan')}
-                  className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
-                  title="Rusak Ringan"
-                >
-                  R. Ringan{renderKabSortIcon('rusakRingan')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('rusakSedang')}
-                  className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
-                  title="Rusak Sedang"
-                >
-                  R. Sedang{renderKabSortIcon('rusakSedang')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('rusakBerat')}
-                  className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
-                  title="Rusak Berat"
-                >
-                  R. Berat{renderKabSortIcon('rusakBerat')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('rusak')}
-                  className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
-                  title="Total Rusak (Ringan + Sedang + Berat)"
-                >
-                  Total Rusak{renderKabSortIcon('rusak')}
-                </th>
-                <th
-                  onClick={() => toggleKabSort('usulanKurang')}
-                  className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                >
-                  Usulan Kurang{renderKabSortIcon('usulanKurang')}
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {sortedKabRows.map((r) => (
-                <tr
-                  key={r.kabupatenKota}
-                  onClick={() => setSelectedKabModal(r.kabupatenKota)}
-                  className="hover:bg-sky-50/70 cursor-pointer transition-colors"
-                >
-                  <td className="py-2.5 px-2.5 font-semibold text-[#1F4E78] hover:underline whitespace-nowrap">
-                    {r.kabupatenKota}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600">
-                    {formatNumber(r.patokan)}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums font-bold text-[#0D6EFD]">
-                    {formatNumber(r.kirimData)}
-                  </td>
-                  <td
-                    className={`py-2.5 px-2 text-right font-mono tabular-nums font-bold ${
-                      r.belumKirim > 0 ? 'text-red-600' : 'text-emerald-600'
-                    }`}
+        {/* Tabel 2: Rekapitulasi Gedung & Ruang 17 Kabupaten / Kota (Dipisahkan dari Tabel Siswa) */}
+        <div className="bg-white border border-slate-200 rounded-xl shadow-xs overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-[#1F4E78]">
+                Rekapitulasi Gedung &amp; Ruang 17 Kabupaten / Kota Provinsi Sulawesi Tenggara
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {kabFilterJenjang === 'Semua'
+                  ? 'Semua Satuan Pendidikan (SMA • SMK • SLB) · Klik baris wilayah untuk melihat daftar sekolah.'
+                  : `Filter aktif: Khusus ${kabFilterJenjang} · Klik baris wilayah untuk melihat daftar sekolah.`}
+              </p>
+            </div>
+            <span className="text-[11px] text-slate-500 hidden sm:inline">
+              Klik judul kolom untuk sortir
+            </span>
+          </div>
+
+          <div className="max-h-[480px] overflow-auto">
+            <table className="w-full text-left border-collapse text-[11px] sm:text-xs">
+              <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
+                <tr>
+                  <th
+                    onClick={() => toggleKabRuangSort('kabupatenKota', 'asc')}
+                    className="py-2.5 px-2.5 font-semibold min-w-[140px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                   >
-                    {formatNumber(r.belumKirim)}
-                  </td>
-                  <td className="py-2.5 px-2 text-[10px] font-mono tabular-nums text-slate-500 whitespace-nowrap">
-                    {r.rincianPatokan}
-                  </td>
-                  <td className="py-2.5 px-2 text-[10px] font-mono tabular-nums text-slate-700 whitespace-nowrap">
-                    {r.rincianKirim}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold">
-                    {formatNumber(r.totalSiswa)}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600">
-                    {formatNumber(r.mampuTidak)}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-violet-700">
-                    {formatNumber(r.mampuPip)}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-pink-700">
-                    {formatNumber(r.mampuKip)}
+                    Kabupaten / Kota{renderKabRuangSortIcon('kabupatenKota')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabRuangSort('patokan')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[96px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Satuan Pendidikan{renderKabRuangSortIcon('patokan')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabRuangSort('kirimData')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[110px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Satuan Pendidikan Sudah Input{renderKabRuangSortIcon('kirimData')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabRuangSort('belumKirim')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[110px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Satuan Pendidikan Belum Input{renderKabRuangSortIcon('belumKirim')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabRuangSort('ruang')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  >
+                    Total Ruang{renderKabRuangSortIcon('ruang')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabRuangSort('baik')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  >
+                    Baik{renderKabRuangSortIcon('baik')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabRuangSort('rusakRingan')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  >
+                    Rusak Ringan{renderKabRuangSortIcon('rusakRingan')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabRuangSort('rusakSedang')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  >
+                    Rusak Sedang{renderKabRuangSortIcon('rusakSedang')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabRuangSort('rusakBerat')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                  >
+                    Rusak Berat{renderKabRuangSortIcon('rusakBerat')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabRuangSort('rusak')}
+                    className="py-2.5 px-2 font-semibold text-right cursor-pointer select-none hover:bg-[#173B5B] transition-colors whitespace-nowrap"
+                    title="Total Rusak (Ringan + Sedang + Berat)"
+                  >
+                    Total Rusak{renderKabRuangSortIcon('rusak')}
+                  </th>
+                  <th
+                    onClick={() => toggleKabRuangSort('usulanKurang')}
+                    className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Usulan Kekurangan{renderKabRuangSortIcon('usulanKurang')}
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {sortedKabRuangRows.map((r) => (
+                  <tr
+                    key={r.kabupatenKota}
+                    onClick={() => setSelectedKabModal(r.kabupatenKota)}
+                    className="hover:bg-sky-50/70 cursor-pointer transition-colors"
+                  >
+                    <td className="py-2.5 px-2.5 font-semibold text-[#1F4E78] hover:underline whitespace-nowrap">
+                      {r.kabupatenKota}
+                    </td>
+                    <td
+                      className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600"
+                      title={r.rincianPatokan}
+                    >
+                      {formatNumber(r.patokan)}
+                    </td>
+                    <td
+                      className="py-2.5 px-2 text-right font-mono tabular-nums font-bold text-[#0D6EFD]"
+                      title={r.rincianKirim}
+                    >
+                      {formatNumber(r.kirimData)}
+                    </td>
+                    <td
+                      className={`py-2.5 px-2 text-right font-mono tabular-nums font-bold ${
+                        r.belumKirim > 0 ? 'text-red-600' : 'text-emerald-600'
+                      }`}
+                    >
+                      {formatNumber(r.belumKirim)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold">
+                      {formatNumber(r.ruang)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700">
+                      {formatNumber(r.baik)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-700">
+                      {formatNumber(r.rusakRingan)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums text-orange-700">
+                      {formatNumber(r.rusakSedang)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-700">
+                      {formatNumber(r.rusakBerat)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-red-800">
+                      {formatNumber(r.rusak)}
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-amber-700">
+                      {formatNumber(r.usulanKurang)}
+                    </td>
+                  </tr>
+                ))}
+                <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300 sticky bottom-0">
+                  <td className="py-2.5 px-2.5 text-[#1F4E78]">TOTAL PROVINSI</td>
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                    {formatNumber(kabGrandTotal.patokan)}
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
-                    {formatNumber(r.pip)}
+                    {formatNumber(kabGrandTotal.kirimData)}
                   </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700">
-                    {formatNumber(r.kip)}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-amber-700">
-                    {formatNumber(r.belum)}
-                  </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold">
-                    {formatNumber(r.totalKm)}
+                  <td
+                    className={`py-2.5 px-2 text-right font-mono tabular-nums ${
+                      kabGrandTotal.belumKirim > 0 ? 'text-red-700' : 'text-emerald-700'
+                    }`}
+                  >
+                    {formatNumber(kabGrandTotal.belumKirim)}
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums">
-                    {formatNumber(r.ruang)}
+                    {formatNumber(kabGrandTotal.ruang)}
                   </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700">
-                    {formatNumber(r.baik)}
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-800">
+                    {formatNumber(kabGrandTotal.baik)}
                   </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-700">
-                    {formatNumber(r.rusakRingan)}
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
+                    {formatNumber(kabGrandTotal.rusakRingan)}
                   </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-orange-700">
-                    {formatNumber(r.rusakSedang)}
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-orange-800">
+                    {formatNumber(kabGrandTotal.rusakSedang)}
                   </td>
                   <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-700">
-                    {formatNumber(r.rusakBerat)}
+                    {formatNumber(kabGrandTotal.rusakBerat)}
                   </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-red-800">
-                    {formatNumber(r.rusak)}
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-900">
+                    {formatNumber(kabGrandTotal.rusak)}
                   </td>
-                  <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-amber-700">
-                    {formatNumber(r.usulanKurang)}
+                  <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
+                    {formatNumber(kabGrandTotal.usulanKurang)}
                   </td>
                 </tr>
-              ))}
-              <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300 sticky bottom-0">
-                <td className="py-2.5 px-2.5 text-[#1F4E78]">TOTAL PROVINSI</td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums">
-                  {formatNumber(kabGrandTotal.patokan)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
-                  {formatNumber(kabGrandTotal.kirimData)}
-                </td>
-                <td
-                  className={`py-2.5 px-2 text-right font-mono tabular-nums ${
-                    kabGrandTotal.belumKirim > 0 ? 'text-red-700' : 'text-emerald-700'
-                  }`}
-                >
-                  {formatNumber(kabGrandTotal.belumKirim)}
-                </td>
-                <td className="py-2.5 px-2 text-slate-400">-</td>
-                <td className="py-2.5 px-2 text-slate-400">-</td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums">
-                  {formatNumber(kabGrandTotal.totalSiswa)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700">
-                  {formatNumber(kabGrandTotal.mampuTidak)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-violet-800">
-                  {formatNumber(kabGrandTotal.mampuPip)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-pink-800">
-                  {formatNumber(kabGrandTotal.mampuKip)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums">
-                  {formatNumber(kabGrandTotal.pip)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums">
-                  {formatNumber(kabGrandTotal.kip)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
-                  {formatNumber(kabGrandTotal.belum)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums">
-                  {formatNumber(kabGrandTotal.totalKm)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums">
-                  {formatNumber(kabGrandTotal.ruang)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-800">
-                  {formatNumber(kabGrandTotal.baik)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
-                  {formatNumber(kabGrandTotal.rusakRingan)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-orange-800">
-                  {formatNumber(kabGrandTotal.rusakSedang)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-700">
-                  {formatNumber(kabGrandTotal.rusakBerat)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-900">
-                  {formatNumber(kabGrandTotal.rusak)}
-                </td>
-                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
-                  {formatNumber(kabGrandTotal.usulanKurang)}
-                </td>
-              </tr>
-            </tbody>
-          </table>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
 
