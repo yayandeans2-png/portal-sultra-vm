@@ -756,7 +756,7 @@ export function App() {
     return () => document.removeEventListener('mousedown', handlePointerDown);
   }, [headerSearchOpen, mobileHeaderSearchOpen]);
 
-  // Hasil pencarian cepat sekolah di header Admin / Mode Presentasi
+  // Hasil pencarian cepat sekolah di header (Admin, Mode Presentasi, Operator, & Pengunjung)
   const headerSearchMatches = useMemo(() => {
     const raw = headerSearchQuery.trim().toLowerCase();
     if (!raw) return { items: [], total: 0 };
@@ -875,9 +875,17 @@ export function App() {
 
   const handleHeaderSearchFocus = () => {
     setHeaderSearchOpen(true);
-    if (!schoolsLoadedRef.current) {
+    if (!schoolsLoadedRef.current || schoolsDirtyRef.current) {
       void loadSchools(false);
     }
+  };
+
+  const canOpenFormForSearchItem = (npsn: string) => {
+    if (isAdmin) return true;
+    if (!hasAdminViewAccess && operatorSession && !maintenance.enabled) {
+      return npsn.replace(/\D/g, '') === operatorSession.npsn.replace(/\D/g, '');
+    }
+    return false;
   };
 
   const handleSelectHeaderSearchItem = (
@@ -887,20 +895,23 @@ export function App() {
     setHeaderSearchOpen(false);
     setMobileHeaderSearchOpen(false);
     if (action === 'form') {
-      if (isAdmin) {
+      if (canOpenFormForSearchItem(item.npsn)) {
         handleOpenForm(item.jenjang, item.npsn);
       }
       return;
     }
     if (item.kind === 'sudah') {
       setQuickDetailNpsn(item.rec.npsn);
-    } else if (isAdmin) {
+    } else if (canOpenFormForSearchItem(item.npsn)) {
       handleOpenForm(item.jenjang, item.npsn);
     }
   };
 
   const renderHeaderSearchDropdown = () => {
     if (!headerSearchOpen || !headerSearchQuery.trim()) return null;
+    const ownNpsnClean = !hasAdminViewAccess && operatorSession
+      ? operatorSession.npsn.replace(/\D/g, '')
+      : '';
     return (
       <div className="absolute right-0 top-full mt-1.5 w-[340px] sm:w-[400px] max-w-[92vw] bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 overflow-hidden z-50">
         {headerSearchMatches.items.length === 0 ? (
@@ -910,56 +921,70 @@ export function App() {
         ) : (
           <>
             <div className="max-h-[340px] overflow-y-auto divide-y divide-slate-100">
-              {headerSearchMatches.items.map((item) => (
-                <div
-                  key={`${item.kind}-${item.npsn}`}
-                  onClick={() => handleSelectHeaderSearchItem(item, 'default')}
-                  className="px-3.5 py-2.5 hover:bg-sky-50/70 cursor-pointer flex items-center justify-between gap-2.5 transition-colors"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-xs font-semibold text-slate-900 truncate">
-                        {item.namaSekolah}
-                      </span>
-                      <span
-                        className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap ${
-                          item.kind === 'sudah'
-                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
-                            : 'bg-amber-50 text-amber-800 border-amber-200'
-                        }`}
-                      >
-                        {item.kind === 'sudah' ? 'Sudah Mengirim' : 'Belum Mengirim'}
-                      </span>
-                    </div>
-                    <div className="text-[11px] text-slate-500 font-mono truncate mt-0.5">
-                      {item.npsn} · {item.jenjang} · {item.kabupatenKota}
-                    </div>
-                  </div>
+              {headerSearchMatches.items.map((item) => {
+                const isOwnSchool =
+                  Boolean(ownNpsnClean) && item.npsn.replace(/\D/g, '') === ownNpsnClean;
+                const canForm = canOpenFormForSearchItem(item.npsn);
+                return (
                   <div
-                    className="flex items-center gap-1 shrink-0"
-                    onClick={(e) => e.stopPropagation()}
+                    key={`${item.kind}-${item.npsn}`}
+                    onClick={() => handleSelectHeaderSearchItem(item, 'default')}
+                    className={`px-3.5 py-2.5 flex items-center justify-between gap-2.5 transition-colors ${
+                      item.kind === 'sudah' || canForm
+                        ? 'hover:bg-sky-50/70 cursor-pointer'
+                        : 'hover:bg-slate-50'
+                    }`}
                   >
-                    {item.kind === 'sudah' && (
-                      <button
-                        type="button"
-                        onClick={() => handleSelectHeaderSearchItem(item, 'default')}
-                        className="px-2 py-1 text-[11px] font-semibold text-[#1F4E78] bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-md whitespace-nowrap"
-                      >
-                        Detail
-                      </button>
-                    )}
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        onClick={() => handleSelectHeaderSearchItem(item, 'form')}
-                        className="px-2 py-1 text-[11px] font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-md whitespace-nowrap"
-                      >
-                        {item.kind === 'sudah' ? 'Form' : 'Input'}
-                      </button>
-                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-semibold text-slate-900 truncate">
+                          {item.namaSekolah}
+                        </span>
+                        {isOwnSchool && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-50 text-[#1F4E78] border border-sky-200 whitespace-nowrap">
+                            Sekolah Anda
+                          </span>
+                        )}
+                        <span
+                          className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap ${
+                            item.kind === 'sudah'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}
+                        >
+                          {item.kind === 'sudah' ? 'Sudah Mengirim' : 'Belum Mengirim'}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 font-mono truncate mt-0.5">
+                        {item.npsn} · {item.jenjang} · {item.kabupatenKota}
+                      </div>
+                    </div>
+                    <div
+                      className="flex items-center gap-1 shrink-0"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {item.kind === 'sudah' && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectHeaderSearchItem(item, 'default')}
+                          className="px-2 py-1 text-[11px] font-semibold text-[#1F4E78] bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-md whitespace-nowrap"
+                        >
+                          Detail
+                        </button>
+                      )}
+                      {canForm && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectHeaderSearchItem(item, 'form')}
+                          className="px-2 py-1 text-[11px] font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-md whitespace-nowrap"
+                        >
+                          {item.kind === 'sudah' ? 'Form' : 'Input'}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
             <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
               <span>
@@ -1071,7 +1096,7 @@ export function App() {
               )}
 
               {!isAdmin && operatorSession && (
-                <div className="hidden lg:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-xs text-blue-50 max-w-[260px]">
+                <div className="hidden xl:flex items-center gap-2 px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-xs text-blue-50 max-w-[220px]">
                   <span className="font-mono font-semibold text-sky-200 shrink-0">
                     {operatorSession.npsn}
                   </span>
@@ -1146,9 +1171,8 @@ export function App() {
                 ) : null}
               </nav>
 
-              {/* Kolom Cari Sekolah Cepat di samping tombol Form Input (Akun Admin & Mode Presentasi) */}
-              {hasAdminViewAccess && (
-                <div ref={headerSearchBoxRef} className="relative shrink-0">
+              {/* Kolom Cari Sekolah Cepat di samping navigasi utama (Admin, Presentasi, Operator & Pengunjung) */}
+              <div ref={headerSearchBoxRef} className="relative shrink-0">
                   {/* Input desktop/tablet */}
                   <div className="hidden md:flex items-center relative">
                     <Search className="w-3.5 h-3.5 text-blue-200/80 pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" />
@@ -1170,7 +1194,7 @@ export function App() {
                       }}
                       placeholder="Cari sekolah / NPSN..."
                       aria-label="Cari sekolah atau NPSN"
-                      className="w-44 lg:w-52 xl:w-60 pl-8 pr-7 py-1.5 text-xs rounded-xl bg-[#163A59] border border-white/15 text-white placeholder:text-blue-200/75 focus:bg-white focus:text-slate-900 focus:placeholder:text-slate-400 focus:border-sky-300 outline-none transition-all"
+                      className="w-40 lg:w-48 xl:w-56 pl-8 pr-7 py-1.5 text-xs rounded-xl bg-[#163A59] border border-white/15 text-white placeholder:text-blue-200/75 focus:bg-white focus:text-slate-900 focus:placeholder:text-slate-400 focus:border-sky-300 outline-none transition-all"
                     />
                     {headerSearchQuery && (
                       <button
@@ -1209,12 +1233,11 @@ export function App() {
                   {/* Dropdown hasil desktop/tablet */}
                   <div className="hidden md:block">{renderHeaderSearchDropdown()}</div>
                 </div>
-              )}
             </div>
           </div>
 
           {/* Baris Cari Sekolah di layar HP saat tombol kaca pembesar aktif */}
-          {hasAdminViewAccess && mobileHeaderSearchOpen && (
+          {mobileHeaderSearchOpen && (
             <div
               ref={mobileHeaderSearchRef}
               className="md:hidden px-3.5 pb-2.5 bg-[#1F4E78] border-t border-white/10"
@@ -1417,8 +1440,15 @@ export function App() {
           record={quickDetailRecord}
           initialSubTab="identitas"
           isAdmin={isAdmin}
-          isPresentationMode={isPresentationMode}
-          activeOperatorNpsn={null}
+          isPresentationMode={
+            isPresentationMode ||
+            (!isAdmin &&
+              (!operatorSession ||
+                quickDetailRecord.npsn.replace(/\D/g, '') !==
+                  operatorSession.npsn.replace(/\D/g, '') ||
+                maintenance.enabled))
+          }
+          activeOperatorNpsn={hasAdminViewAccess ? null : operatorSession?.npsn || null}
           onClose={() => setQuickDetailNpsn(null)}
           onEditSchool={(jenjang, npsn) => {
             setQuickDetailNpsn(null);
