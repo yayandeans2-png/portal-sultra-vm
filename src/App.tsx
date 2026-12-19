@@ -8,8 +8,10 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Search,
   ShieldCheck,
   Wrench,
+  X,
 } from 'lucide-react';
 import {
   auth,
@@ -54,6 +56,7 @@ import { LoginOperatorPage } from './components/portal/LoginOperatorPage';
 import { MaintenanceView } from './components/portal/MaintenanceView';
 import { OnlineOperatorsModal } from './components/portal/OnlineOperatorsModal';
 import { PortalLoadingOverlay } from './components/portal/PortalLoadingOverlay';
+import { SchoolDetailModal } from './components/portal/SchoolDetailModal';
 
 type PortalPageMode = 'login' | 'dashboard' | 'form';
 
@@ -168,6 +171,12 @@ export function App() {
   const [onlineLastCheckedMs, setOnlineLastCheckedMs] = useState<number | null>(null);
   const [onlineErrorMsg, setOnlineErrorMsg] = useState<string | null>(null);
   const [adminOnline, setAdminOnline] = useState(false);
+  const [headerSearchQuery, setHeaderSearchQuery] = useState('');
+  const [headerSearchOpen, setHeaderSearchOpen] = useState(false);
+  const [mobileHeaderSearchOpen, setMobileHeaderSearchOpen] = useState(false);
+  const [quickDetailNpsn, setQuickDetailNpsn] = useState<string | null>(null);
+  const headerSearchBoxRef = useRef<HTMLDivElement | null>(null);
+  const mobileHeaderSearchRef = useRef<HTMLDivElement | null>(null);
   const savedSchoolNpsns = useMemo(() => new Set(schools.map((s) => s.npsn)), [schools]);
 
   // Hemat kuota pembacaan database cloud: muat daftar semua sekolah hanya saat berada di Dashboard
@@ -730,6 +739,241 @@ export function App() {
       : undefined
     : operatorSession?.npsn || (route.page === 'form' ? route.npsn : undefined);
 
+  // Tutup dropdown cari sekolah di header saat klik di luar
+  useEffect(() => {
+    if (!headerSearchOpen && !mobileHeaderSearchOpen) return;
+    const handlePointerDown = (e: MouseEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        !headerSearchBoxRef.current?.contains(target) &&
+        !mobileHeaderSearchRef.current?.contains(target)
+      ) {
+        setHeaderSearchOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => document.removeEventListener('mousedown', handlePointerDown);
+  }, [headerSearchOpen, mobileHeaderSearchOpen]);
+
+  // Hasil pencarian cepat sekolah di header Admin / Mode Presentasi
+  const headerSearchMatches = useMemo(() => {
+    const raw = headerSearchQuery.trim().toLowerCase();
+    if (!raw) return { items: [], total: 0 };
+    const tokens = raw.split(/\s+/).filter(Boolean);
+
+    type QuickSearchEntry =
+      | {
+          kind: 'sudah';
+          npsn: string;
+          namaSekolah: string;
+          jenjang: Jenjang;
+          statusSekolah: string;
+          kabupatenKota: string;
+          rec: PortalSchoolRecord;
+          score: number;
+        }
+      | {
+          kind: 'belum';
+          npsn: string;
+          namaSekolah: string;
+          jenjang: Jenjang;
+          statusSekolah: string;
+          kabupatenKota: string;
+          master: NormalizedMasterSchool;
+          score: number;
+        };
+
+    const byNpsn = new Map<string, PortalSchoolRecord>();
+    for (const s of schools) {
+      byNpsn.set(s.npsn.replace(/\D/g, ''), s);
+    }
+
+    const matched: QuickSearchEntry[] = [];
+    const seen = new Set<string>();
+
+    const computeScore = (
+      npsn: string,
+      nama: string,
+      kab: string,
+      jenjang: string,
+      isSudah: boolean
+    ): number | null => {
+      const hay = `${npsn} ${nama} ${kab} ${jenjang}`.toLowerCase();
+      for (const t of tokens) {
+        if (!hay.includes(t)) return null;
+      }
+      let score = isSudah ? 10 : 0;
+      const lowerNama = nama.toLowerCase();
+      if (npsn === raw) score += 100;
+      else if (npsn.startsWith(raw)) score += 60;
+      if (lowerNama === raw) score += 80;
+      else if (lowerNama.startsWith(raw)) score += 40;
+      else if (lowerNama.includes(raw)) score += 20;
+      return score;
+    };
+
+    for (const s of schools) {
+      const clean = s.npsn.replace(/\D/g, '');
+      seen.add(clean);
+      const score = computeScore(
+        s.npsn,
+        s.identitas.namaSekolah,
+        s.identitas.kabupatenKota,
+        s.identitas.jenjang,
+        true
+      );
+      if (score !== null) {
+        matched.push({
+          kind: 'sudah',
+          npsn: s.npsn,
+          namaSekolah: s.identitas.namaSekolah,
+          jenjang: s.identitas.jenjang,
+          statusSekolah: s.identitas.statusSekolah,
+          kabupatenKota: s.identitas.kabupatenKota,
+          rec: s,
+          score,
+        });
+      }
+    }
+
+    for (const m of masterSchools) {
+      const clean = m.npsn.replace(/\D/g, '');
+      if (seen.has(clean) || byNpsn.has(clean)) continue;
+      seen.add(clean);
+      const score = computeScore(m.npsn, m.namaSekolah, m.kabupatenKota, m.jenjang, false);
+      if (score !== null) {
+        matched.push({
+          kind: 'belum',
+          npsn: m.npsn,
+          namaSekolah: m.namaSekolah,
+          jenjang: m.jenjang,
+          statusSekolah: m.statusSekolah,
+          kabupatenKota: m.kabupatenKota,
+          master: m,
+          score,
+        });
+      }
+    }
+
+    matched.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.namaSekolah.localeCompare(b.namaSekolah, 'id');
+    });
+
+    return {
+      items: matched.slice(0, 14),
+      total: matched.length,
+    };
+  }, [headerSearchQuery, schools, masterSchools]);
+
+  const quickDetailRecord = useMemo(() => {
+    if (!quickDetailNpsn) return null;
+    const clean = quickDetailNpsn.replace(/\D/g, '');
+    return schools.find((s) => s.npsn.replace(/\D/g, '') === clean) || null;
+  }, [quickDetailNpsn, schools]);
+
+  const handleHeaderSearchFocus = () => {
+    setHeaderSearchOpen(true);
+    if (!schoolsLoadedRef.current) {
+      void loadSchools(false);
+    }
+  };
+
+  const handleSelectHeaderSearchItem = (
+    item: (typeof headerSearchMatches.items)[number],
+    action: 'default' | 'form' = 'default'
+  ) => {
+    setHeaderSearchOpen(false);
+    setMobileHeaderSearchOpen(false);
+    if (action === 'form') {
+      if (isAdmin) {
+        handleOpenForm(item.jenjang, item.npsn);
+      }
+      return;
+    }
+    if (item.kind === 'sudah') {
+      setQuickDetailNpsn(item.rec.npsn);
+    } else if (isAdmin) {
+      handleOpenForm(item.jenjang, item.npsn);
+    }
+  };
+
+  const renderHeaderSearchDropdown = () => {
+    if (!headerSearchOpen || !headerSearchQuery.trim()) return null;
+    return (
+      <div className="absolute right-0 top-full mt-1.5 w-[340px] sm:w-[400px] max-w-[92vw] bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 overflow-hidden z-50">
+        {headerSearchMatches.items.length === 0 ? (
+          <div className="px-4 py-6 text-center text-xs text-slate-500">
+            Sekolah <strong className="text-slate-700">&ldquo;{headerSearchQuery.trim()}&rdquo;</strong> tidak ditemukan.
+          </div>
+        ) : (
+          <>
+            <div className="max-h-[340px] overflow-y-auto divide-y divide-slate-100">
+              {headerSearchMatches.items.map((item) => (
+                <div
+                  key={`${item.kind}-${item.npsn}`}
+                  onClick={() => handleSelectHeaderSearchItem(item, 'default')}
+                  className="px-3.5 py-2.5 hover:bg-sky-50/70 cursor-pointer flex items-center justify-between gap-2.5 transition-colors"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-semibold text-slate-900 truncate">
+                        {item.namaSekolah}
+                      </span>
+                      <span
+                        className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border whitespace-nowrap ${
+                          item.kind === 'sudah'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-amber-50 text-amber-800 border-amber-200'
+                        }`}
+                      >
+                        {item.kind === 'sudah' ? 'Sudah Mengirim' : 'Belum Mengirim'}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 font-mono truncate mt-0.5">
+                      {item.npsn} · {item.jenjang} · {item.kabupatenKota}
+                    </div>
+                  </div>
+                  <div
+                    className="flex items-center gap-1 shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {item.kind === 'sudah' && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectHeaderSearchItem(item, 'default')}
+                        className="px-2 py-1 text-[11px] font-semibold text-[#1F4E78] bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-md whitespace-nowrap"
+                      >
+                        Detail
+                      </button>
+                    )}
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => handleSelectHeaderSearchItem(item, 'form')}
+                        className="px-2 py-1 text-[11px] font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-md whitespace-nowrap"
+                      >
+                        {item.kind === 'sudah' ? 'Form' : 'Input'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="px-3.5 py-2 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
+              <span>
+                Menampilkan <strong>{headerSearchMatches.items.length}</strong> dari{' '}
+                <strong>{headerSearchMatches.total}</strong> sekolah
+              </span>
+              <span>Klik baris untuk lihat detail</span>
+            </div>
+          </>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="min-h-screen bg-[#F4F7FA] text-slate-900 flex flex-col">
       {/* Header Instansi Utama (disembunyikan pada halaman Login penuh agar bersih) */}
@@ -901,8 +1145,121 @@ export function App() {
                   </button>
                 ) : null}
               </nav>
+
+              {/* Kolom Cari Sekolah Cepat di samping tombol Form Input (Akun Admin & Mode Presentasi) */}
+              {hasAdminViewAccess && (
+                <div ref={headerSearchBoxRef} className="relative shrink-0">
+                  {/* Input desktop/tablet */}
+                  <div className="hidden md:flex items-center relative">
+                    <Search className="w-3.5 h-3.5 text-blue-200/80 pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={headerSearchQuery}
+                      onFocus={handleHeaderSearchFocus}
+                      onChange={(e) => {
+                        setHeaderSearchQuery(e.target.value);
+                        setHeaderSearchOpen(true);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setHeaderSearchOpen(false);
+                        } else if (e.key === 'Enter' && headerSearchMatches.items.length > 0) {
+                          e.preventDefault();
+                          handleSelectHeaderSearchItem(headerSearchMatches.items[0], 'default');
+                        }
+                      }}
+                      placeholder="Cari sekolah / NPSN..."
+                      aria-label="Cari sekolah atau NPSN"
+                      className="w-44 lg:w-52 xl:w-60 pl-8 pr-7 py-1.5 text-xs rounded-xl bg-[#163A59] border border-white/15 text-white placeholder:text-blue-200/75 focus:bg-white focus:text-slate-900 focus:placeholder:text-slate-400 focus:border-sky-300 outline-none transition-all"
+                    />
+                    {headerSearchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setHeaderSearchQuery('');
+                          setHeaderSearchOpen(false);
+                        }}
+                        aria-label="Bersihkan pencarian sekolah"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-blue-200 hover:text-white focus:text-slate-600 rounded"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Tombol buka pencarian di layar HP */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !mobileHeaderSearchOpen;
+                      setMobileHeaderSearchOpen(next);
+                      if (next) handleHeaderSearchFocus();
+                    }}
+                    title="Cari sekolah atau NPSN"
+                    aria-label="Cari sekolah atau NPSN"
+                    className={`md:hidden inline-flex items-center justify-center p-2 rounded-xl border transition-colors ${
+                      mobileHeaderSearchOpen || headerSearchQuery
+                        ? 'bg-[#0D6EFD] border-sky-300/60 text-white'
+                        : 'bg-[#163A59] border-white/15 text-blue-100 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
+
+                  {/* Dropdown hasil desktop/tablet */}
+                  <div className="hidden md:block">{renderHeaderSearchDropdown()}</div>
+                </div>
+              )}
             </div>
           </div>
+
+          {/* Baris Cari Sekolah di layar HP saat tombol kaca pembesar aktif */}
+          {hasAdminViewAccess && mobileHeaderSearchOpen && (
+            <div
+              ref={mobileHeaderSearchRef}
+              className="md:hidden px-3.5 pb-2.5 bg-[#1F4E78] border-t border-white/10"
+            >
+              <div className="relative pt-2">
+                <Search className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3 top-[calc(50%+4px)] -translate-y-1/2" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={headerSearchQuery}
+                  onFocus={handleHeaderSearchFocus}
+                  onChange={(e) => {
+                    setHeaderSearchQuery(e.target.value);
+                    setHeaderSearchOpen(true);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setHeaderSearchOpen(false);
+                      setMobileHeaderSearchOpen(false);
+                    } else if (e.key === 'Enter' && headerSearchMatches.items.length > 0) {
+                      e.preventDefault();
+                      handleSelectHeaderSearchItem(headerSearchMatches.items[0], 'default');
+                    }
+                  }}
+                  placeholder="Cari nama sekolah, NPSN, atau kab/kota..."
+                  aria-label="Cari sekolah atau NPSN"
+                  className="w-full pl-9 pr-8 py-2 text-xs rounded-xl bg-white text-slate-900 placeholder:text-slate-400 border border-sky-200 outline-none"
+                />
+                {headerSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHeaderSearchQuery('');
+                      setHeaderSearchOpen(false);
+                    }}
+                    aria-label="Bersihkan pencarian"
+                    className="absolute right-2.5 top-[calc(50%+4px)] -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-700"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+                {renderHeaderSearchDropdown()}
+              </div>
+            </div>
+          )}
         </header>
       )}
 
@@ -1051,6 +1408,26 @@ export function App() {
           onOpenSchoolForm={isAdmin ? handleOpenForm : undefined}
           onChatOperator={isAdmin ? handleChatOnlineOperator : undefined}
           savedSchoolNpsns={savedSchoolNpsns}
+        />
+      )}
+
+      {/* Modal Detail Sekolah Cepat dari Pencarian Header */}
+      {quickDetailRecord && (
+        <SchoolDetailModal
+          record={quickDetailRecord}
+          initialSubTab="identitas"
+          isAdmin={isAdmin}
+          isPresentationMode={isPresentationMode}
+          activeOperatorNpsn={null}
+          onClose={() => setQuickDetailNpsn(null)}
+          onEditSchool={(jenjang, npsn) => {
+            setQuickDetailNpsn(null);
+            handleOpenForm(jenjang, npsn);
+          }}
+          onDeleteSchool={async (npsn) => {
+            await handleDeleteSchool(npsn);
+            setQuickDetailNpsn(null);
+          }}
         />
       )}
 
