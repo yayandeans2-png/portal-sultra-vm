@@ -2183,7 +2183,9 @@ export async function pushPortalDataToSpreadsheet(
       id.alamatLengkap,
       id.koordinat,
       id.namaOperator,
-      id.noWaOperator,
+      id.noWaOperator && /^[0+]/.test(id.noWaOperator.trim())
+        ? `'${id.noWaOperator.trim()}`
+        : id.noWaOperator,
       stats.rekapSiswa.totalSiswa,
       createdStamp,
       updatedStamp,

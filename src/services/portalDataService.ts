@@ -309,6 +309,20 @@ export async function loadSchoolPrivateOperator(
   }
 }
 
+export async function loadAllPrivateOperatorsForAdmin(): Promise<
+  Record<string, { namaOperator: string; waOperator: string }>
+> {
+  try {
+    const res = await apiFetch<{
+      ok: boolean;
+      operators?: Record<string, { namaOperator: string; waOperator: string }>;
+    }>(`/admin/private-operators?_ts=${Date.now()}`);
+    return res.operators || {};
+  } catch {
+    return {};
+  }
+}
+
 export async function loadAllStudentsForAdmin(
   schools: PortalSchoolRecord[],
   onProgress?: (loaded: number, total: number) => void

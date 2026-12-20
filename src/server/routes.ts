@@ -1416,6 +1416,39 @@ portalApiRouter.get('/schools/:npsn/private-operator', async (req: Request, res:
   }
 });
 
+portalApiRouter.get('/admin/private-operators', async (req: Request, res: Response) => {
+  try {
+    const authCtx = await resolveRequestAuth(req);
+    if (!authCtx.isAdminViewer) {
+      res.status(403).json({ ok: false, error: 'Akses kontak operator hanya untuk Admin Dinas.' });
+      return;
+    }
+    const pool = await ensureDatabaseSchema();
+    const result = await pool.query(
+      `SELECT npsn, nama_operator, wa_operator, identitas->>'dayaListrikWatt' AS daya_watt
+       FROM portal_schools`
+    );
+    const operators: Record<string, { namaOperator: string; waOperator: string }> = {};
+    for (const r of result.rows) {
+      const npsn = String(r.npsn || '');
+      if (!npsn) continue;
+      const rawWa = String(r.wa_operator || '').trim();
+      const rawWatt = String(r.daya_watt ?? '').trim();
+      const cleanWa =
+        /^[0-9]{1,6}$/.test(rawWa) && !rawWa.startsWith('08') && (rawWa === rawWatt || rawWa === '0')
+          ? ''
+          : rawWa;
+      operators[npsn] = {
+        namaOperator: String(r.nama_operator || ''),
+        waOperator: cleanWa,
+      };
+    }
+    res.json({ ok: true, operators });
+  } catch (err) {
+    handleApiError(res, err, 'Gagal memuat daftar kontak operator.');
+  }
+});
+
 portalApiRouter.put('/schools/:npsn', async (req: Request, res: Response) => {
   const npsn = cleanNpsn8(req.params.npsn);
   if (!npsn) {

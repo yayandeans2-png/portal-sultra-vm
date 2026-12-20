@@ -29,6 +29,7 @@ import { NormalizedMasterSchool, PortalSchoolRecord } from '../../types/portal';
 import {
   exportRowsToCsv,
   importPortalSchoolRecords,
+  loadAllPrivateOperatorsForAdmin,
   loadAllStudentsForAdmin,
   saveCustomMasterSchools,
 } from '../../services/portalDataService';
@@ -716,18 +717,26 @@ export function GoogleSheetsSyncModal({
     setSuccessMsg(null);
     setPushing(true);
     try {
-      // Muat data siswa individu dari cloud untuk sekolah yang belum terhidrasi di memori
+      // Muat data siswa individu & kontak operator privat dari cloud agar Google Sheets terisi lengkap
       const needsHydrate = schools.some(
         (s) => s.siswa.length === 0 && (s.studentChunkCount ?? 0) > 0
       );
-      let schoolsToPush = schools;
-      if (needsHydrate) {
-        const studentMap = await loadAllStudentsForAdmin(schools);
-        schoolsToPush = schools.map((s) => ({
+      const [studentMap, privateOperators] = await Promise.all([
+        needsHydrate ? loadAllStudentsForAdmin(schools) : Promise.resolve(null),
+        loadAllPrivateOperatorsForAdmin(),
+      ]);
+      const schoolsToPush = schools.map((s) => {
+        const priv = privateOperators[s.npsn];
+        return {
           ...s,
-          siswa: s.siswa.length > 0 ? s.siswa : studentMap.get(s.npsn) || [],
-        }));
-      }
+          identitas: {
+            ...s.identitas,
+            namaOperator: priv?.namaOperator || s.identitas.namaOperator,
+            noWaOperator: priv?.waOperator || s.identitas.noWaOperator,
+          },
+          siswa: s.siswa.length > 0 ? s.siswa : studentMap?.get(s.npsn) || [],
+        };
+      });
 
       const res = await pushPortalDataToSpreadsheet(
         meta.spreadsheetId,
