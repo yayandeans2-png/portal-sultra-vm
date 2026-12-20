@@ -32,6 +32,10 @@ import {
   ImportedPortalSections,
   normalizeImportedStudentIdentity,
 } from './portalDataService';
+import {
+  extractKoordinatFromAlamat,
+  sanitizeKoordinatValue,
+} from '../utils/koordinatUtils';
 
 const SHEETS_API_BASE = 'https://sheets.googleapis.com/v4/spreadsheets';
 
@@ -812,7 +816,19 @@ function parsePortalTabMatrices(
       const colBandwidth = findCol(headers, [/bandwidth/, /kecepatan/]);
       const colBosp = findCol(headers, [/\bbosp\b/, /\bbos\b/]);
       const colAlamat = findCol(headers, [/alamat/]);
-      const colKoordinat = findCol(headers, [/koordinat/, /lintang/, /\blat\b/], [colNpsn, colNama, colKab, colAlamat]);
+      const nonCoordCols = headers
+        .map((h, i) => (/peralatan|\balat\b|\bjml\b|jumlah|total|\bitem\b/.test(h) ? i : -1))
+        .filter((i) => i >= 0);
+      const colKoordinat = findCol(
+        headers,
+        [/koordinat/, /lintang/, /\blatitude\b/, /\blat\b/],
+        [colNpsn, colNama, colKab, colAlamat, ...nonCoordCols]
+      );
+      const colBujur = findCol(
+        headers,
+        [/bujur/, /\blongitude\b/, /\blng\b/, /\blon\b/],
+        [colNpsn, colNama, colKab, colAlamat, colKoordinat, ...nonCoordCols]
+      );
       const colOperator = findCol(headers, [/nama operator/, /^operator$/]);
       const colWa = findCol(
         headers,
@@ -906,6 +922,18 @@ function parsePortalTabMatrices(
           const pickNum = (incoming: number, existing: number) =>
             isNewerRow ? incoming || existing : existing || incoming;
 
+          const rawAlamatCell = cellText(row, colAlamat);
+          const rawLatOrCoord = cellText(row, colKoordinat).trim();
+          const rawBujur = colBujur >= 0 ? cellText(row, colBujur).trim() : '';
+          const combinedKoordRaw =
+            rawLatOrCoord && rawBujur && !rawLatOrCoord.includes(',')
+              ? `${rawLatOrCoord}, ${rawBujur}`
+              : rawLatOrCoord;
+          const cleanKoordCell = sanitizeKoordinatValue(combinedKoordRaw);
+          const extractedFromAddr = rawAlamatCell ? extractKoordinatFromAlamat(rawAlamatCell) : null;
+          const finalAlamatCell = extractedFromAddr ? extractedFromAddr.alamatLengkap : rawAlamatCell;
+          const finalKoordCell = cleanKoordCell || extractedFromAddr?.koordinat || '';
+
           rec.identitas = {
             ...rec.identitas,
             jenjang: isNewerRow ? jenjang : rec.identitas.jenjang,
@@ -930,8 +958,8 @@ function parsePortalTabMatrices(
             internetProvider: pickStr(cellText(row, colProvider), rec.identitas.internetProvider),
             bandwidthInternet: pickStr(cellText(row, colBandwidth), rec.identitas.bandwidthInternet),
             partisipasiBosp: isNewerRow ? partisipasiBosp : rec.identitas.partisipasiBosp,
-            alamatLengkap: pickStr(cellText(row, colAlamat), rec.identitas.alamatLengkap),
-            koordinat: pickStr(cellText(row, colKoordinat), rec.identitas.koordinat),
+            alamatLengkap: pickStr(finalAlamatCell, rec.identitas.alamatLengkap),
+            koordinat: pickStr(finalKoordCell, rec.identitas.koordinat),
             namaOperator: pickStr(cellText(row, colOperator), rec.identitas.namaOperator),
             noWaOperator: pickStr(
               (() => {

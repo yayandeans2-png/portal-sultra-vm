@@ -138,6 +138,12 @@ function normalizeStatusSekolah(raw: unknown): StatusSekolah {
   return u.includes('swasta') ? 'Swasta' : 'Negeri';
 }
 
+function sanitizeKoordinat(raw: unknown): string {
+  const val = clampStr(raw, 120);
+  if (!val || val === '-' || /^\d{1,6}$/.test(val)) return '';
+  return val;
+}
+
 function sanitizeIdentitas(ident: Partial<IdentitasSekolahData> | undefined, npsn: string) {
   const rawName = clampStr(ident?.namaSekolah, 200);
   const namaSekolah = rawName.length >= 2 ? rawName : `Sekolah ${npsn}`;
@@ -164,7 +170,7 @@ function sanitizeIdentitas(ident: Partial<IdentitasSekolahData> | undefined, nps
     bandwidthInternet: clampStr(ident?.bandwidthInternet, 60),
     partisipasiBosp: ident?.partisipasiBosp === 'Tidak' ? 'Tidak' : 'Bersedia Menerima',
     alamatLengkap: clampStr(ident?.alamatLengkap, 400),
-    koordinat: clampStr(ident?.koordinat, 120),
+    koordinat: sanitizeKoordinat(ident?.koordinat),
   };
 }
 
@@ -343,7 +349,7 @@ function mapDbRowToPortalRecord(
     bandwidthInternet: clampStr(identRaw.bandwidthInternet, 60),
     partisipasiBosp: identRaw.partisipasiBosp === 'Tidak' ? 'Tidak' : 'Bersedia Menerima',
     alamatLengkap: clampStr(identRaw.alamatLengkap, 400),
-    koordinat: clampStr(identRaw.koordinat, 120),
+    koordinat: sanitizeKoordinat(identRaw.koordinat),
     namaOperator: options.includePrivate ? clampStr(row.nama_operator, 140) : '',
     noWaOperator: options.includePrivate ? clampStr(row.wa_operator, 40) : '',
   };
@@ -3826,6 +3832,7 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
         'Bandwidth',
         'Partisipasi BOSP',
         'Alamat Lengkap',
+        'Koordinat',
         'Total Siswa',
         'Laki-Laki (L)',
         'Perempuan (P)',
@@ -3876,6 +3883,7 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
           ident.bandwidthInternet,
           ident.partisipasiBosp,
           ident.alamatLengkap,
+          ident.koordinat,
           agg ? agg.total : rekap.totalSiswa,
           agg ? agg.l : rekap.siswaL,
           agg ? agg.p : rekap.siswaP,
@@ -3895,7 +3903,7 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
       });
       const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
       applySheetCols(ws, [
-        6, 12, 34, 9, 10, 18, 22, 26, 22, 18, 20, 14, 20, 14, 14, 14, 14, 16, 16, 14, 18, 36,
+        6, 12, 34, 9, 10, 18, 22, 26, 22, 18, 20, 14, 20, 14, 14, 14, 14, 16, 16, 14, 18, 36, 24,
         12, 12, 12, 18, 14, 14, 16, 16, 22, 16, 14, 14, 12, 12, 20,
       ]);
       XLSX.utils.book_append_sheet(wb, ws, 'Identitas & Rekap Sekolah');

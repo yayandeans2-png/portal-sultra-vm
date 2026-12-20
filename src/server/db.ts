@@ -1,4 +1,8 @@
 import pg from 'pg';
+import {
+  extractKoordinatFromAlamat,
+  sanitizeKoordinatValue,
+} from '../utils/koordinatUtils.ts';
 
 const { Pool } = pg;
 
@@ -312,6 +316,9 @@ const SCHEMA_STATEMENTS: string[] = [
    WHERE wa_operator ~ '^[0-9]{1,6}$'
      AND wa_operator = COALESCE(identitas->>'dayaListrikWatt', '')
      AND wa_operator NOT LIKE '08%'`,
+  `UPDATE portal_schools
+   SET identitas = jsonb_set(identitas, '{koordinat}', '""'::jsonb, true)
+   WHERE COALESCE(identitas->>'koordinat', '') ~ '^[0-9]{1,6}$'`,
 ];
 
 async function connectWithRetry(pool: pg.Pool, maxAttempts = 3): Promise<pg.PoolClient> {
@@ -338,6 +345,38 @@ export async function ensureDatabaseSchema(): Promise<pg.Pool> {
       try {
         for (const sql of SCHEMA_STATEMENTS) {
           await client.query(sql);
+        }
+        // Pindahkan koordinat yang masih menempel di kolom alamatLengkap ke kolom koordinat secara idempoten
+        const coordRows = await client.query<{
+          npsn: string;
+          alamat: string | null;
+          koordinat: string | null;
+        }>(
+          `SELECT npsn,
+                  COALESCE(identitas->>'alamatLengkap', '') AS alamat,
+                  COALESCE(identitas->>'koordinat', '') AS koordinat
+           FROM portal_schools
+           WHERE COALESCE(identitas->>'alamatLengkap', '') ~* '(koordinat|kordinat|lintang|bujur|linta\\y|\\ylat\\y|\\ylong\\y|\\ylng\\y|°|google\\.com/maps|-[[:space:]]*[2-6][.,][0-9]{2,}|12[0-5][.,][0-9]{2,})'`
+        );
+        for (const row of coordRows.rows) {
+          const alamatRaw = String(row.alamat || '').trim();
+          const extracted = extractKoordinatFromAlamat(alamatRaw);
+          if (!extracted) continue;
+          const existingKoord = sanitizeKoordinatValue(row.koordinat);
+          const nextKoord = existingKoord || extracted.koordinat;
+          const nextAlamat = extracted.alamatLengkap;
+          if (nextAlamat === alamatRaw && nextKoord === existingKoord) continue;
+          await client.query(
+            `UPDATE portal_schools
+             SET identitas = jsonb_set(
+               jsonb_set(identitas, '{alamatLengkap}', to_jsonb($1::text), true),
+               '{koordinat}',
+               to_jsonb($2::text),
+               true
+             )
+             WHERE npsn = $3`,
+            [nextAlamat, nextKoord, row.npsn]
+          );
         }
       } finally {
         client.release();
