@@ -800,21 +800,35 @@ function parsePortalTabMatrices(
       const colKepemilikan = findCol(headers, [/kepemilikan/]);
       const colKab = findCol(headers, [/kabupaten/, /kab\/kota/, /kab\./, /kota/, /wilayah/]);
       const colKepsek = findCol(headers, [/kepala sekolah/, /kepsek/]);
-      const colSkPend = findCol(headers, [/sk pendirian/]);
       const colTglPend = findCol(headers, [/tgl.*pendirian/, /tanggal.*pendirian/]);
-      const colSkIzin = findCol(headers, [/sk.*izin/, /izin operasional/]);
+      const colSkPend = findCol(headers, [/sk pendirian/], [colTglPend]);
       const colTglIzin = findCol(headers, [/tgl.*izin/, /tanggal.*izin/]);
+      const colSkIzin = findCol(headers, [/sk.*izin/, /izin operasional/], [colTglIzin]);
       const colListrik = findCol(headers, [/sumber listrik/, /listrik/]);
-      const colDaya = findCol(headers, [/daya listrik/, /watt/, /^daya$/]);
+      const colDaya = findCol(headers, [/daya listrik/, /\bwatt\b/, /^daya$/], [colListrik]);
       const colInternet = findCol(headers, [/layanan internet/, /akses internet/, /^internet$/]);
       const colKoneksi = findCol(headers, [/jenis koneksi/, /koneksi/]);
-      const colProvider = findCol(headers, [/provider/, /isp/]);
+      const colProvider = findCol(headers, [/provider/, /\bisp\b/]);
       const colBandwidth = findCol(headers, [/bandwidth/, /kecepatan/]);
-      const colBosp = findCol(headers, [/bosp/, /bos/]);
+      const colBosp = findCol(headers, [/\bbosp\b/, /\bbos\b/]);
       const colAlamat = findCol(headers, [/alamat/]);
-      const colKoordinat = findCol(headers, [/koordinat/, /lintang/, /lat/]);
+      const colKoordinat = findCol(headers, [/koordinat/, /lintang/, /\blat\b/], [colNpsn, colNama, colKab, colAlamat]);
       const colOperator = findCol(headers, [/nama operator/, /^operator$/]);
-      const colWa = findCol(headers, [/wa/, /whatsapp/, /hp/, /telepon/, /kontak/]);
+      const colWa = findCol(
+        headers,
+        [
+          /\bno\.?\s*wa\b/,
+          /\bwa\s*operator\b/,
+          /whatsapp/,
+          /\bwa\b/,
+          /\bno\.?\s*hp\b/,
+          /\bhp\b/,
+          /telepon/,
+          /\btelp\b/,
+          /kontak/,
+        ],
+        [colDaya, colListrik, colOperator, colNpsn, colNama, colKab, colAlamat, colStatus]
+      );
       const colCreatedAt = findCol(headers, [/waktu input pertama/, /waktu input/, /tgl input/, /timestamp.*input/, /created/]);
       const colUpdatedAt = findCol(headers, [/terakhir diperbarui/, /update terakhir/, /waktu.*perbarui/, /timestamp/, /updated/]);
 

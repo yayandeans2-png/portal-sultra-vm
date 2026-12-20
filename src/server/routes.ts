@@ -1378,7 +1378,7 @@ portalApiRouter.get('/schools/:npsn/private-operator', async (req: Request, res:
     }
     const pool = await ensureDatabaseSchema();
     const result = await pool.query(
-      `SELECT s.nama_operator, s.wa_operator, s.password_enabled, p.last_active_at
+      `SELECT s.nama_operator, s.wa_operator, s.password_enabled, s.identitas->>'dayaListrikWatt' AS daya_watt, p.last_active_at
        FROM portal_schools s
        LEFT JOIN portal_presence p ON p.npsn = s.npsn
        WHERE s.npsn = $1`,
@@ -1389,6 +1389,12 @@ portalApiRouter.get('/schools/:npsn/private-operator', async (req: Request, res:
       return;
     }
     const r = result.rows[0];
+    const rawWa = String(r.wa_operator || '').trim();
+    const rawWatt = String(r.daya_watt ?? '').trim();
+    const cleanWa =
+      /^[0-9]{1,6}$/.test(rawWa) && !rawWa.startsWith('08') && (rawWa === rawWatt || rawWa === '0')
+        ? ''
+        : rawWa;
     const lastLoginAt =
       r.last_active_at instanceof Date
         ? r.last_active_at.toISOString()
@@ -1399,7 +1405,7 @@ portalApiRouter.get('/schools/:npsn/private-operator', async (req: Request, res:
       ok: true,
       operator: {
         namaOperator: String(r.nama_operator || ''),
-        waOperator: String(r.wa_operator || ''),
+        waOperator: cleanWa,
         passwordEnabled: Boolean(r.password_enabled),
         operatorPasswordHash: '',
         lastLoginAt,
@@ -1818,10 +1824,23 @@ portalApiRouter.post('/schools/import', async (req: Request, res: Response) => {
           rec.identitas?.namaOperator || prevRecord?.identitas.namaOperator || '',
           140
         );
-        const waOperator = clampStr(
-          rec.identitas?.noWaOperator || prevRecord?.identitas.noWaOperator || '',
-          40
+        const stripWattWa = (val: string, watt: number): string => {
+          const trimmed = clampStr(val, 40);
+          if (
+            /^[0-9]{1,6}$/.test(trimmed) &&
+            !trimmed.startsWith('08') &&
+            (trimmed === String(watt) || trimmed === '0')
+          ) {
+            return '';
+          }
+          return trimmed;
+        };
+        const incomingWa = stripWattWa(rec.identitas?.noWaOperator || '', cleanIdent.dayaListrikWatt);
+        const prevWa = stripWattWa(
+          prevRecord?.identitas.noWaOperator || '',
+          prevRecord?.identitas.dayaListrikWatt ?? cleanIdent.dayaListrikWatt
         );
+        const waOperator = incomingWa || prevWa;
 
         const prevRekap = prevRow ? sanitizeRekap(prevRow.rekap_siswa as Partial<RekapSiswaSummary>) : null;
         const computedRekap =

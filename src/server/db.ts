@@ -307,6 +307,11 @@ const SCHEMA_STATEMENTS: string[] = [
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
   )`,
   `CREATE INDEX IF NOT EXISTS idx_portal_chat_broadcasts_created ON portal_chat_broadcasts (created_at DESC)`,
+  `UPDATE portal_schools
+   SET wa_operator = ''
+   WHERE wa_operator ~ '^[0-9]{1,6}$'
+     AND wa_operator = COALESCE(identitas->>'dayaListrikWatt', '')
+     AND wa_operator NOT LIKE '08%'`,
 ];
 
 async function connectWithRetry(pool: pg.Pool, maxAttempts = 3): Promise<pg.PoolClient> {
