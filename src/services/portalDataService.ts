@@ -494,6 +494,7 @@ export interface ImportedPortalSections {
   peralatan?: boolean;
   usulan?: boolean;
   ekskul?: boolean;
+  operatorContactsOnly?: boolean;
 }
 
 export async function importPortalSchoolRecords(

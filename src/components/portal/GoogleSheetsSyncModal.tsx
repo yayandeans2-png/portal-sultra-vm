@@ -445,6 +445,7 @@ export function GoogleSheetsSyncModal({
     ekskul: '',
   });
   const [pullMode, setPullMode] = useState<'merge' | 'replace'>('merge');
+  const [onlyOperatorContacts, setOnlyOperatorContacts] = useState(false);
   const [pullPreview, setPullPreview] = useState<PortalSheetsPullPreview | null>(null);
   const [pulling, setPulling] = useState(false);
   const [applyingPull, setApplyingPull] = useState(false);
@@ -633,24 +634,40 @@ export function GoogleSheetsSyncModal({
     if (!pullPreview || pullPreview.records.length === 0) return;
     setErrorMsg(null);
     setApplyingPull(true);
-    setApplyProgress(`Menyimpan ${formatNumber(pullPreview.records.length)} sekolah ke database cloud...`);
+    setApplyProgress(
+      onlyOperatorContacts
+        ? `Memperbarui Nama & No. WA Operator (${formatNumber(pullPreview.records.length)} sekolah)...`
+        : `Menyimpan ${formatNumber(pullPreview.records.length)} sekolah ke database cloud...`
+    );
     try {
+      const effectiveMode = onlyOperatorContacts ? 'merge' : pullMode;
+      const effectiveSections = onlyOperatorContacts
+        ? { operatorContactsOnly: true }
+        : pullPreview.importedSections;
       const res = await importPortalSchoolRecords(
         pullPreview.records,
-        pullMode,
+        effectiveMode,
         (done, total) => {
-          setApplyProgress(`Menyimpan data ke database cloud (${done}/${total} sekolah)...`);
+          setApplyProgress(
+            onlyOperatorContacts
+              ? `Memperbarui kontak operator (${done}/${total} sekolah)...`
+              : `Menyimpan data ke database cloud (${done}/${total} sekolah)...`
+          );
         },
-        pullPreview.importedSections
+        effectiveSections
       );
       setPullPreview(null);
       setUploadedFileName('');
       const sourceLabel = sourceMode === 'file' ? 'Upload CSV/Excel' : 'Sinkronisasi Google Sheets';
-      const baseMsg = `${sourceLabel} berhasil disimpan ke database cloud: ${formatNumber(
-        res.added
-      )} sekolah baru, ${formatNumber(res.updated)} diperbarui (Total tersimpan: ${formatNumber(
-        res.total
-      )} sekolah).`;
+      const baseMsg = onlyOperatorContacts
+        ? `${sourceLabel} (Hanya Nama & No. WA Operator) selesai: ${formatNumber(
+            res.updated
+          )} sekolah diperbarui tanpa mengubah data lain.`
+        : `${sourceLabel} berhasil disimpan ke database cloud: ${formatNumber(
+            res.added
+          )} sekolah baru, ${formatNumber(res.updated)} diperbarui (Total tersimpan: ${formatNumber(
+            res.total
+          )} sekolah).`;
       await onPortalDataSynced(res.storageNote ? `${baseMsg} ${res.storageNote}` : baseMsg);
       onClose();
     } catch (err) {
@@ -978,8 +995,11 @@ export function GoogleSheetsSyncModal({
                   <input
                     type="radio"
                     name="filePullMode"
-                    checked={pullMode === 'merge'}
-                    onChange={() => setPullMode('merge')}
+                    checked={pullMode === 'merge' && !onlyOperatorContacts}
+                    onChange={() => {
+                      setPullMode('merge');
+                      setOnlyOperatorContacts(false);
+                    }}
                     className="accent-[#0D6EFD]"
                   />
                   <span>
@@ -990,8 +1010,26 @@ export function GoogleSheetsSyncModal({
                   <input
                     type="radio"
                     name="filePullMode"
-                    checked={pullMode === 'replace'}
-                    onChange={() => setPullMode('replace')}
+                    checked={onlyOperatorContacts}
+                    onChange={() => {
+                      setPullMode('merge');
+                      setOnlyOperatorContacts(true);
+                    }}
+                    className="accent-emerald-600"
+                  />
+                  <span className="text-emerald-900">
+                    <strong>Hanya Nama &amp; No. WA Operator</strong> (tidak mengubah identitas, siswa, gedung, atau tanggal pembaruan)
+                  </span>
+                </label>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                  <input
+                    type="radio"
+                    name="filePullMode"
+                    checked={pullMode === 'replace' && !onlyOperatorContacts}
+                    onChange={() => {
+                      setPullMode('replace');
+                      setOnlyOperatorContacts(false);
+                    }}
                     className="accent-[#0D6EFD]"
                   />
                   <span>
@@ -1022,17 +1060,29 @@ export function GoogleSheetsSyncModal({
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="text-xs text-emerald-950">
                   <p className="font-bold">
-                    Siap Diunggah ke Database Cloud: {formatNumber(pullPreview.summary.schools)} Satuan Pendidikan Terbaca
+                    {onlyOperatorContacts
+                      ? `Mode Hanya Kontak Operator: ${formatNumber(
+                          pullPreview.records.filter((r) => Boolean(r.identitas.namaOperator?.trim())).length
+                        )} Nama Operator · ${formatNumber(
+                          pullPreview.records.filter((r) => Boolean(r.identitas.noWaOperator?.trim())).length
+                        )} No. WA Terbaca (dari ${formatNumber(pullPreview.summary.schools)} sekolah)`
+                      : `Siap Diunggah ke Database Cloud: ${formatNumber(pullPreview.summary.schools)} Satuan Pendidikan Terbaca`}
                   </p>
                   <p className="font-mono tabular-nums text-[11px] text-emerald-800 mt-0.5">
-                    Total Siswa: {formatNumber(pullPreview.summary.siswa)}
-                    {pullPreview.summary.siswaIndividuRows > 0
-                      ? ` (${formatNumber(pullPreview.summary.siswaIndividuRows)} individu bersih)`
-                      : ''}{' '}
-                    · Gedung terisi: {formatNumber(pullPreview.summary.gedung)} · Peralatan:{' '}
-                    {formatNumber(pullPreview.summary.peralatan)} · Usulan:{' '}
-                    {formatNumber(pullPreview.summary.usulan)} · Ekskul:{' '}
-                    {formatNumber(pullPreview.summary.ekskul)}
+                    {onlyOperatorContacts ? (
+                      'Hanya kolom Nama Operator & No. WA pada sekolah yang sudah ada di Neon yang akan diperbarui.'
+                    ) : (
+                      <>
+                        Total Siswa: {formatNumber(pullPreview.summary.siswa)}
+                        {pullPreview.summary.siswaIndividuRows > 0
+                          ? ` (${formatNumber(pullPreview.summary.siswaIndividuRows)} individu bersih)`
+                          : ''}{' '}
+                        · Gedung terisi: {formatNumber(pullPreview.summary.gedung)} · Peralatan:{' '}
+                        {formatNumber(pullPreview.summary.peralatan)} · Usulan:{' '}
+                        {formatNumber(pullPreview.summary.usulan)} · Ekskul:{' '}
+                        {formatNumber(pullPreview.summary.ekskul)}
+                      </>
+                    )}
                   </p>
                 </div>
                 <button
@@ -1046,7 +1096,11 @@ export function GoogleSheetsSyncModal({
                   ) : (
                     <CheckCircle2 className="w-4 h-4" />
                   )}
-                  {applyingPull ? applyProgress || 'Menyimpan ke Cloud...' : 'Simpan ke Database Cloud'}
+                  {applyingPull
+                    ? applyProgress || 'Menyimpan ke Cloud...'
+                    : onlyOperatorContacts
+                      ? 'Perbarui Nama & No. WA Operator'
+                      : 'Simpan ke Database Cloud'}
                 </button>
               </div>
 
@@ -1069,9 +1123,18 @@ export function GoogleSheetsSyncModal({
                     <tr>
                       <th className="py-1.5 px-2.5 text-left">NPSN</th>
                       <th className="py-1.5 px-2.5 text-left">Nama Sekolah</th>
-                      <th className="py-1.5 px-2.5 text-left">Jenjang</th>
-                      <th className="py-1.5 px-2.5 text-left">Kabupaten / Kota</th>
-                      <th className="py-1.5 px-2.5 text-right">Siswa</th>
+                      {onlyOperatorContacts ? (
+                        <>
+                          <th className="py-1.5 px-2.5 text-left">Nama Operator</th>
+                          <th className="py-1.5 px-2.5 text-left">No. WA Operator</th>
+                        </>
+                      ) : (
+                        <>
+                          <th className="py-1.5 px-2.5 text-left">Jenjang</th>
+                          <th className="py-1.5 px-2.5 text-left">Kabupaten / Kota</th>
+                          <th className="py-1.5 px-2.5 text-right">Siswa</th>
+                        </>
+                      )}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -1079,11 +1142,24 @@ export function GoogleSheetsSyncModal({
                       <tr key={r.npsn}>
                         <td className="py-1.5 px-2.5 font-mono text-[#1F4E78]">{r.npsn}</td>
                         <td className="py-1.5 px-2.5 font-medium">{r.identitas.namaSekolah}</td>
-                        <td className="py-1.5 px-2.5">{r.identitas.jenjang}</td>
-                        <td className="py-1.5 px-2.5">{r.identitas.kabupatenKota}</td>
-                        <td className="py-1.5 px-2.5 text-right font-mono tabular-nums">
-                          {formatNumber(r.rekapSiswa.totalSiswa)}
-                        </td>
+                        {onlyOperatorContacts ? (
+                          <>
+                            <td className="py-1.5 px-2.5 text-slate-700">
+                              {r.identitas.namaOperator || '-'}
+                            </td>
+                            <td className="py-1.5 px-2.5 font-mono text-emerald-700">
+                              {r.identitas.noWaOperator || '-'}
+                            </td>
+                          </>
+                        ) : (
+                          <>
+                            <td className="py-1.5 px-2.5">{r.identitas.jenjang}</td>
+                            <td className="py-1.5 px-2.5">{r.identitas.kabupatenKota}</td>
+                            <td className="py-1.5 px-2.5 text-right font-mono tabular-nums">
+                              {formatNumber(r.rekapSiswa.totalSiswa)}
+                            </td>
+                          </>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -1186,8 +1262,11 @@ export function GoogleSheetsSyncModal({
                         <input
                           type="radio"
                           name="sheetsPullMode"
-                          checked={pullMode === 'merge'}
-                          onChange={() => setPullMode('merge')}
+                          checked={pullMode === 'merge' && !onlyOperatorContacts}
+                          onChange={() => {
+                            setPullMode('merge');
+                            setOnlyOperatorContacts(false);
+                          }}
                           className="accent-[#0D6EFD]"
                         />
                         <span>
@@ -1198,8 +1277,26 @@ export function GoogleSheetsSyncModal({
                         <input
                           type="radio"
                           name="sheetsPullMode"
-                          checked={pullMode === 'replace'}
-                          onChange={() => setPullMode('replace')}
+                          checked={onlyOperatorContacts}
+                          onChange={() => {
+                            setPullMode('merge');
+                            setOnlyOperatorContacts(true);
+                          }}
+                          className="accent-emerald-600"
+                        />
+                        <span className="text-emerald-900">
+                          <strong>Hanya Nama &amp; No. WA Operator</strong>
+                        </span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                        <input
+                          type="radio"
+                          name="sheetsPullMode"
+                          checked={pullMode === 'replace' && !onlyOperatorContacts}
+                          onChange={() => {
+                            setPullMode('replace');
+                            setOnlyOperatorContacts(false);
+                          }}
                           className="accent-[#0D6EFD]"
                         />
                         <span>

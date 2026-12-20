@@ -933,7 +933,13 @@ function parsePortalTabMatrices(
             alamatLengkap: pickStr(cellText(row, colAlamat), rec.identitas.alamatLengkap),
             koordinat: pickStr(cellText(row, colKoordinat), rec.identitas.koordinat),
             namaOperator: pickStr(cellText(row, colOperator), rec.identitas.namaOperator),
-            noWaOperator: pickStr(cellText(row, colWa), rec.identitas.noWaOperator),
+            noWaOperator: pickStr(
+              (() => {
+                const rawWa = cellText(row, colWa).trim();
+                return /^8[0-9]{8,12}$/.test(rawWa) ? `0${rawWa}` : rawWa;
+              })(),
+              rec.identitas.noWaOperator
+            ),
           };
 
           if (isNewerRow) {

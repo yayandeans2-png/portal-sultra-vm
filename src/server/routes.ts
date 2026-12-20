@@ -1788,6 +1788,7 @@ portalApiRouter.post('/schools/import', async (req: Request, res: Response) => {
         peralatan?: boolean;
         usulan?: boolean;
         ekskul?: boolean;
+        operatorContactsOnly?: boolean;
       };
     };
 
@@ -1798,6 +1799,7 @@ portalApiRouter.post('/schools/import', async (req: Request, res: Response) => {
       ? Array.from(new Set(body.replaceKeepNpsns.map((n) => cleanNpsn8(n)).filter(Boolean)))
       : null;
     const sections = body.importedSections;
+    const operatorContactsOnly = Boolean(sections?.operatorContactsOnly);
     const hasSectionInfo = Boolean(sections);
     const includeIdentitas = !hasSectionInfo || Boolean(sections?.identitas);
     const includeSiswa = !hasSectionInfo || Boolean(sections?.siswa);
@@ -1827,6 +1829,47 @@ portalApiRouter.post('/schools/import', async (req: Request, res: Response) => {
         const prevRecord = prevRow
           ? mapDbRowToPortalRecord(prevRow, { includePrivate: true, siswa: [] })
           : null;
+
+        if (operatorContactsOnly) {
+          if (!prevRow || !prevRecord) continue;
+          const stripWattWaOnly = (val: string, watt: number): string => {
+            const trimmed = clampStr(val, 40);
+            if (
+              /^[0-9]{1,6}$/.test(trimmed) &&
+              !trimmed.startsWith('08') &&
+              (trimmed === String(watt) || trimmed === '0')
+            ) {
+              return '';
+            }
+            return trimmed;
+          };
+          const incomingNama = clampStr(rec.identitas?.namaOperator || '', 140);
+          const prevNama = clampStr(prevRecord.identitas.namaOperator || '', 140);
+          const nextNama = incomingNama || prevNama;
+
+          const incomingWaOnly = stripWattWaOnly(
+            rec.identitas?.noWaOperator || '',
+            prevRecord.identitas.dayaListrikWatt
+          );
+          const prevWaOnly = stripWattWaOnly(
+            prevRecord.identitas.noWaOperator || '',
+            prevRecord.identitas.dayaListrikWatt
+          );
+          const nextWa = incomingWaOnly || prevWaOnly;
+
+          const origRawNama = String(prevRow.nama_operator || '').trim();
+          const origRawWa = String(prevRow.wa_operator || '').trim();
+          if (nextNama !== origRawNama || nextWa !== origRawWa) {
+            await client.query(
+              `UPDATE portal_schools
+               SET nama_operator = $1, wa_operator = $2
+               WHERE npsn = $3`,
+              [nextNama, nextWa, npsn]
+            );
+            updated += 1;
+          }
+          continue;
+        }
 
         const siswaList = Array.isArray(rec.siswa) ? sanitizeStudents(rec.siswa) : [];
         const prevStudentCount = prevRow ? Number(prevRow.student_count || 0) : 0;
