@@ -6542,6 +6542,7 @@ export function DashboardRekapPage({
       <KabupatenSchoolsModal
         kabupatenKota={activeKabModalData?.kabupatenKota || null}
         viewMode={selectedKabModalMode}
+        onViewModeChange={setSelectedKabModalMode}
         schools={activeKabModalData?.schools || []}
         masterSchools={
           activeKabModalData

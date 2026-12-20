@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  Building2,
   Download,
   Eye,
   FileSpreadsheet,
@@ -12,6 +13,7 @@ import {
   Plus,
   Search,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -29,6 +31,7 @@ export type KabupatenModalViewMode = 'siswa' | 'ruang';
 interface KabupatenSchoolsModalProps {
   kabupatenKota: string | null;
   viewMode?: KabupatenModalViewMode;
+  onViewModeChange?: (mode: KabupatenModalViewMode) => void;
   schools: PortalSchoolRecord[];
   masterSchools: NormalizedMasterSchool[];
   patokanCount: number;
@@ -98,6 +101,7 @@ function getStudentBreakdown(st: ReturnType<typeof computeSchoolStats>) {
 export function KabupatenSchoolsModal({
   kabupatenKota,
   viewMode = 'siswa',
+  onViewModeChange,
   schools,
   masterSchools,
   patokanCount,
@@ -108,6 +112,7 @@ export function KabupatenSchoolsModal({
   onChatSchool,
   onDeleteSchool,
 }: KabupatenSchoolsModalProps) {
+  const [internalMode, setInternalMode] = useState<KabupatenModalViewMode>(viewMode);
   const [statusTab, setStatusTab] = useState<'semua' | 'sudah' | 'belum'>('semua');
   const [filterJenjang, setFilterJenjang] = useState<'Semua' | Jenjang>('Semua');
   const [search, setSearch] = useState('');
@@ -124,13 +129,41 @@ export function KabupatenSchoolsModal({
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
+    setInternalMode(viewMode);
+  }, [viewMode]);
+
+  const activeMode: KabupatenModalViewMode = onViewModeChange ? viewMode : internalMode;
+
+  const handleModeChange = (nextMode: KabupatenModalViewMode) => {
+    if (nextMode === activeMode) return;
+    if (onViewModeChange) {
+      onViewModeChange(nextMode);
+    } else {
+      setInternalMode(nextMode);
+    }
+  };
+
+  useEffect(() => {
     setStatusTab('semua');
     setFilterJenjang('Semua');
     setSearch('');
     setExportScope('aktif');
     setSortState({ key: 'namaSekolah', dir: 'asc' });
     setDeleteTarget(null);
-  }, [kabupatenKota, viewMode]);
+  }, [kabupatenKota]);
+
+  useEffect(() => {
+    const sharedSortKeys: ModalSortKey[] = [
+      'npsn',
+      'namaSekolah',
+      'jenjang',
+      'statusSekolah',
+      'statusPengiriman',
+    ];
+    setSortState((prev) =>
+      sharedSortKeys.includes(prev.key) ? prev : { key: 'namaSekolah', dir: 'asc' }
+    );
+  }, [activeMode]);
 
   const toggleSort = (key: ModalSortKey) => {
     setSortState((prev) =>
@@ -432,7 +465,7 @@ export function KabupatenSchoolsModal({
 
   if (!kabupatenKota) return null;
 
-  const isRuangMode = viewMode === 'ruang';
+  const isRuangMode = activeMode === 'ruang';
 
   const handleExport = (format: 'xlsx' | 'csv') => {
     if (!isAdmin) return;
@@ -711,8 +744,8 @@ export function KabupatenSchoolsModal({
     <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-5">
       <div className="bg-white border border-slate-200 rounded-xl shadow-2xl w-full max-w-[96vw] xl:max-w-7xl max-h-[88vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 bg-[#1F4E78] text-white flex items-start justify-between gap-4 shrink-0">
-          <div>
+        <div className="px-5 py-4 bg-[#1F4E78] text-white flex flex-wrap items-start justify-between gap-3 shrink-0">
+          <div className="min-w-0">
             <p className="text-xs text-sky-200 font-medium">
               {isRuangMode
                 ? 'Rekap Gedung & Ruang per Sekolah'
@@ -725,14 +758,50 @@ export function KabupatenSchoolsModal({
               {formatNumber(unreportedMasterSchools.length)}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 text-white/80 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
-            aria-label="Tutup modal"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2.5 ml-auto">
+            <div
+              role="tablist"
+              aria-label="Pilih tampilan data"
+              className="inline-flex items-center p-1 bg-white/15 border border-white/25 rounded-lg"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!isRuangMode}
+                onClick={() => handleModeChange('siswa')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-all whitespace-nowrap ${
+                  !isRuangMode
+                    ? 'bg-white text-[#1F4E78] shadow-sm'
+                    : 'text-white/90 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                Peserta Didik
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={isRuangMode}
+                onClick={() => handleModeChange('ruang')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-all whitespace-nowrap ${
+                  isRuangMode
+                    ? 'bg-white text-[#1F4E78] shadow-sm'
+                    : 'text-white/90 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                <Building2 className="w-3.5 h-3.5" />
+                Gedung &amp; Ruang
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="p-1.5 text-white/80 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
+              aria-label="Tutup modal"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Filter Status, Jenjang, Pencarian & Export Khusus Admin */}
