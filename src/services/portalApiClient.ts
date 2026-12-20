@@ -96,16 +96,43 @@ function parseAdminTokenPayload(token: string | null): ParsedAdminTokenPayload |
   }
 }
 
-// Token sesi Admin / Presentasi disimpan HANYA di memori JS (tidak pernah di localStorage/sessionStorage)
-// agar otomatis logout saat tab ditutup (aman untuk presentasi di perangkat pimpinan).
-let inMemoryAdminToken: string | null = null;
+const SESSION_STORAGE_KEY_ADMIN_TOKEN = 'portal_sultra_admin_token_ss_v1';
+
+function readAdminTokenFromSessionStorage(): string | null {
+  try {
+    const raw = sessionStorage.getItem(SESSION_STORAGE_KEY_ADMIN_TOKEN);
+    if (raw && parseAdminTokenPayload(raw)) {
+      return raw.trim();
+    }
+    if (raw) {
+      sessionStorage.removeItem(SESSION_STORAGE_KEY_ADMIN_TOKEN);
+    }
+  } catch {
+    // Abaikan jika sessionStorage tidak tersedia
+  }
+  return null;
+}
+
+// Token sesi Admin / Presentasi disimpan di memori JS + sessionStorage
+// (tahan refresh F5 di tab yang sama, namun otomatis logout saat tab/browser ditutup).
+let inMemoryAdminToken: string | null = readAdminTokenFromSessionStorage();
 
 export function setAdminAuthToken(token: string | null): void {
   const clean = token && token.trim() ? token.trim() : null;
   if (clean && parseAdminTokenPayload(clean)) {
     inMemoryAdminToken = clean;
+    try {
+      sessionStorage.setItem(SESSION_STORAGE_KEY_ADMIN_TOKEN, clean);
+    } catch {
+      // Abaikan jika sessionStorage tidak tersedia
+    }
   } else {
     inMemoryAdminToken = null;
+    try {
+      sessionStorage.removeItem(SESSION_STORAGE_KEY_ADMIN_TOKEN);
+    } catch {
+      // Abaikan
+    }
   }
 }
 
@@ -113,14 +140,16 @@ export function getAdminAuthToken(): string | null {
   if (inMemoryAdminToken && parseAdminTokenPayload(inMemoryAdminToken)) {
     return inMemoryAdminToken;
   }
-  inMemoryAdminToken = null;
-  return null;
+  const restored = readAdminTokenFromSessionStorage();
+  inMemoryAdminToken = restored;
+  return restored;
 }
 
 export function getAdminTokenRole(): ClientAdminRole | null {
-  const payload = parseAdminTokenPayload(inMemoryAdminToken);
+  const token = getAdminAuthToken();
+  const payload = parseAdminTokenPayload(token);
   if (!payload) {
-    inMemoryAdminToken = null;
+    clearAdminAuthToken();
     return null;
   }
   return payload.role;
@@ -128,6 +157,11 @@ export function getAdminTokenRole(): ClientAdminRole | null {
 
 export function clearAdminAuthToken(): void {
   inMemoryAdminToken = null;
+  try {
+    sessionStorage.removeItem(SESSION_STORAGE_KEY_ADMIN_TOKEN);
+  } catch {
+    // Abaikan
+  }
 }
 
 export class PortalApiError extends Error {

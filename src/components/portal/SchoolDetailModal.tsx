@@ -5,9 +5,11 @@ import {
   ArrowUp,
   ArrowUpDown,
   Check,
+  Clock,
   Copy,
   ExternalLink,
   Loader2,
+  MessageSquare,
   Pencil,
   Search,
   Trash2,
@@ -43,6 +45,25 @@ interface SchoolDetailModalProps {
   onClose: () => void;
   onEditSchool: (jenjang: Jenjang, npsn: string) => void;
   onDeleteSchool: (npsn: string) => Promise<void>;
+  onChatSchool?: (school: {
+    npsn: string;
+    namaSekolah: string;
+    jenjang: Jenjang;
+    kabupatenKota: string;
+  }) => void;
+}
+
+function formatDateTimeId(iso: string | null | undefined): string {
+  if (!iso) return '-';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '-';
+  return d.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export function SchoolDetailModal({
@@ -54,6 +75,7 @@ export function SchoolDetailModal({
   onClose,
   onEditSchool,
   onDeleteSchool,
+  onChatSchool,
 }: SchoolDetailModalProps) {
   const [subTab, setSubTab] = useState<SchoolDetailSubTab>(initialSubTab);
   const [studentQuery, setStudentQuery] = useState('');
@@ -126,7 +148,11 @@ export function SchoolDetailModal({
   const [deleting, setDeleting] = useState(false);
   const [loadedStudents, setLoadedStudents] = useState<SiswaIndividuRow[] | null>(null);
   const [loadingStudents, setLoadingStudents] = useState(false);
-  const [privateOp, setPrivateOp] = useState<{ namaOperator: string; waOperator: string } | null>(null);
+  const [privateOp, setPrivateOp] = useState<{
+    namaOperator: string;
+    waOperator: string;
+    lastLoginAt: string | null;
+  } | null>(null);
   const [copiedNpsn, setCopiedNpsn] = useState(false);
 
   useEffect(() => {
@@ -188,8 +214,12 @@ export function SchoolDetailModal({
     if (!record || !canViewPrivate) return;
     let cancelled = false;
     void loadSchoolPrivateOperator(record.npsn).then((op) => {
-      if (!cancelled && op) {
-        setPrivateOp({ namaOperator: op.namaOperator, waOperator: op.waOperator });
+      if (!cancelled) {
+        setPrivateOp({
+          namaOperator: op?.namaOperator || '',
+          waOperator: op?.waOperator || '',
+          lastLoginAt: op?.lastLoginAt || null,
+        });
       }
     });
     return () => {
@@ -516,9 +546,50 @@ export function SchoolDetailModal({
               </span>
             </div>
             <h3 className="text-lg font-bold mt-0.5 truncate">{id.namaSekolah}</h3>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-sky-100/95">
+              <span className="inline-flex items-center gap-1">
+                <Clock className="w-3 h-3 text-sky-200 shrink-0" />
+                <span>Pembaruan Terakhir:</span>
+                <strong className="font-mono font-semibold text-white">
+                  {formatDateTimeId(record.updatedAt)}
+                </strong>
+              </span>
+              {canViewPrivate && (
+                <span className="inline-flex items-center gap-1">
+                  <span className="text-sky-300/70 hidden sm:inline">·</span>
+                  <span>Login Terakhir:</span>
+                  <strong className="font-mono font-semibold text-white">
+                    {privateOp
+                      ? privateOp.lastLoginAt
+                        ? formatDateTimeId(privateOp.lastLoginAt)
+                        : 'Belum tercatat'
+                      : 'Memuat...'}
+                  </strong>
+                </span>
+              )}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {isAdmin && onChatSchool && (
+              <button
+                type="button"
+                onClick={() =>
+                  onChatSchool({
+                    npsn: record.npsn,
+                    namaSekolah: id.namaSekolah,
+                    jenjang: id.jenjang,
+                    kabupatenKota: id.kabupatenKota,
+                  })
+                }
+                title={`Chat langsung dengan ${id.namaSekolah}`}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-500 rounded-lg transition-colors whitespace-nowrap"
+              >
+                <MessageSquare className="w-3.5 h-3.5" />
+                Chat
+              </button>
+            )}
+
             {!isPresentationMode && (
               <button
                 type="button"
@@ -699,9 +770,21 @@ export function SchoolDetailModal({
                   <dt className="text-slate-500">No. WA Operator</dt>
                   <dd className="col-span-2 font-mono text-slate-800">{displayWaOperator || '-'}</dd>
                   <dt className="text-slate-500">Pembaruan Terakhir</dt>
-                  <dd className="col-span-2 font-mono text-slate-600">
-                    {new Date(record.updatedAt).toLocaleString('id-ID')}
+                  <dd className="col-span-2 font-mono text-slate-700">
+                    {formatDateTimeId(record.updatedAt)}
                   </dd>
+                  {canViewPrivate && (
+                    <>
+                      <dt className="text-slate-500">Login Terakhir</dt>
+                      <dd className="col-span-2 font-mono text-slate-700">
+                        {privateOp
+                          ? privateOp.lastLoginAt
+                            ? formatDateTimeId(privateOp.lastLoginAt)
+                            : 'Belum tercatat'
+                          : 'Memuat...'}
+                      </dd>
+                    </>
+                  )}
                 </dl>
               </div>
             </div>

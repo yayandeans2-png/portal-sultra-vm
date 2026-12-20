@@ -5,6 +5,7 @@ import {
   Building2,
   CheckCircle2,
   ExternalLink,
+  Eye,
   Loader2,
   Megaphone,
   MessageSquare,
@@ -71,6 +72,7 @@ interface ChatAdminWidgetProps {
   activeNpsn?: string;
   isFormPage?: boolean;
   onOpenSchoolForm: (jenjang?: Jenjang, npsn?: string) => void;
+  onOpenSchoolDetail?: (npsn: string) => void;
   onAdminInboxStatsChange?: (stats: { unreadCount: number; openCount: number }) => void;
   onOpenCreateSchool?: () => void;
   onOpenOnlineOperators?: () => void;
@@ -235,6 +237,7 @@ export function ChatAdminWidget({
   adminOnline = false,
   isFormPage = false,
   onOpenSchoolForm,
+  onOpenSchoolDetail,
   onAdminInboxStatsChange,
   onOpenCreateSchool,
   onOpenOnlineOperators,
@@ -1683,6 +1686,24 @@ export function ChatAdminWidget({
                       </div>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        {activeNpsnForHeader.length === 8 &&
+                          onOpenSchoolDetail &&
+                          (reportedNpsnSet.has(activeNpsnForHeader) ||
+                            reportedNpsns.length === 0) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleCloseModal();
+                                onOpenSchoolDetail(activeNpsnForHeader);
+                              }}
+                              title="Lihat detail data sekolah ini"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-white bg-[#1F4E78] hover:bg-[#173B5B] rounded-lg transition-colors whitespace-nowrap"
+                            >
+                              <Eye className="w-3.5 h-3.5 shrink-0" />
+                              <span className="hidden sm:inline">Detail Sekolah</span>
+                              <span className="sm:hidden">Detail</span>
+                            </button>
+                          )}
                         {activeNpsnForHeader.length === 8 && (
                           <button
                             type="button"
@@ -1694,9 +1715,10 @@ export function ChatAdminWidget({
                                 activeNpsnForHeader
                               );
                             }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#1F4E78] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition-colors"
+                            title="Buka formulir input sekolah ini"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-[#1F4E78] bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-lg transition-colors whitespace-nowrap"
                           >
-                            <ExternalLink className="w-3.5 h-3.5" />
+                            <ExternalLink className="w-3.5 h-3.5 shrink-0" />
                             <span className="hidden sm:inline">Buka Sekolah</span>
                           </button>
                         )}

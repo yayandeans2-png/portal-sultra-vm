@@ -6593,6 +6593,24 @@ export function DashboardRekapPage({
           setDetailSchoolNpsn(null);
           onOpenForm(jenjang, npsn);
         }}
+        onChatSchool={
+          isAdmin
+            ? (school) => {
+                setDetailSchoolNpsn(null);
+                const live = onlineByNpsn.get(school.npsn);
+                onChatOperator({
+                  npsn: school.npsn,
+                  namaSekolah: school.namaSekolah,
+                  jenjang: school.jenjang,
+                  kabupatenKota: school.kabupatenKota,
+                  activity: live?.activity || 'online',
+                  currentSection: live?.currentSection || '',
+                  sessionId: live?.sessionId || '',
+                  lastActiveMs: live?.lastActiveMs || Date.now(),
+                });
+              }
+            : undefined
+        }
         onDeleteSchool={onDeleteSchool}
       />
 

@@ -288,6 +288,7 @@ export async function loadSchoolPrivateOperator(
   waOperator: string;
   passwordEnabled: boolean;
   operatorPasswordHash: string;
+  lastLoginAt?: string | null;
 } | null> {
   const cleanNpsn = npsn.replace(/\D/g, '');
   if (!/^[0-9]{8}$/.test(cleanNpsn)) return null;
@@ -299,6 +300,7 @@ export async function loadSchoolPrivateOperator(
         waOperator: string;
         passwordEnabled: boolean;
         operatorPasswordHash: string;
+        lastLoginAt?: string | null;
       } | null;
     }>(`/schools/${cleanNpsn}/private-operator?_ts=${Date.now()}`);
     return res.operator || null;

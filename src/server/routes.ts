@@ -1378,7 +1378,10 @@ portalApiRouter.get('/schools/:npsn/private-operator', async (req: Request, res:
     }
     const pool = await ensureDatabaseSchema();
     const result = await pool.query(
-      'SELECT nama_operator, wa_operator, password_enabled FROM portal_schools WHERE npsn = $1',
+      `SELECT s.nama_operator, s.wa_operator, s.password_enabled, p.last_active_at
+       FROM portal_schools s
+       LEFT JOIN portal_presence p ON p.npsn = s.npsn
+       WHERE s.npsn = $1`,
       [npsn]
     );
     if (result.rows.length === 0) {
@@ -1386,6 +1389,12 @@ portalApiRouter.get('/schools/:npsn/private-operator', async (req: Request, res:
       return;
     }
     const r = result.rows[0];
+    const lastLoginAt =
+      r.last_active_at instanceof Date
+        ? r.last_active_at.toISOString()
+        : r.last_active_at
+          ? new Date(String(r.last_active_at)).toISOString()
+          : null;
     res.json({
       ok: true,
       operator: {
@@ -1393,6 +1402,7 @@ portalApiRouter.get('/schools/:npsn/private-operator', async (req: Request, res:
         waOperator: String(r.wa_operator || ''),
         passwordEnabled: Boolean(r.password_enabled),
         operatorPasswordHash: '',
+        lastLoginAt,
       },
     });
   } catch (err) {
@@ -2143,6 +2153,26 @@ portalApiRouter.post('/operator/login', async (req: Request, res: Response) => {
         error: 'Password tidak sesuai. Password awal operator sama dengan 8 digit NPSN sekolah Anda.',
       });
       return;
+    }
+
+    // Catat waktu login terakhir di portal_presence (best-effort)
+    try {
+      await pool.query(
+        `INSERT INTO portal_presence (
+          npsn, nama_sekolah, jenjang, kabupaten_kota, activity, current_section, session_id, last_active_at, updated_at
+        )
+        VALUES ($1, $2, $3, $4, 'online', '', '', NOW(), NOW())
+        ON CONFLICT (npsn) DO UPDATE SET
+          nama_sekolah = EXCLUDED.nama_sekolah,
+          jenjang = EXCLUDED.jenjang,
+          kabupaten_kota = EXCLUDED.kabupaten_kota,
+          activity = 'online',
+          last_active_at = NOW(),
+          updated_at = NOW()`,
+        [npsn, namaSekolah, jenjang, kabupatenKota]
+      );
+    } catch {
+      // Abaikan kegagalan pencatatan presence agar login tetap lancar
     }
 
     const token = createOperatorToken(npsn);

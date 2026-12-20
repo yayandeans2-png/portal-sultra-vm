@@ -8,6 +8,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  MessageSquare,
   Search,
   ShieldCheck,
   Wrench,
@@ -890,10 +891,27 @@ export function App() {
 
   const handleSelectHeaderSearchItem = (
     item: (typeof headerSearchMatches.items)[number],
-    action: 'default' | 'form' = 'default'
+    action: 'default' | 'form' | 'chat' = 'default'
   ) => {
     setHeaderSearchOpen(false);
     setMobileHeaderSearchOpen(false);
+    if (action === 'chat') {
+      if (isAdmin) {
+        const cleanNpsn = item.npsn.replace(/\D/g, '');
+        const live = onlineOperators.find((op) => op.npsn.replace(/\D/g, '') === cleanNpsn);
+        handleChatOnlineOperator({
+          npsn: item.npsn,
+          namaSekolah: item.namaSekolah,
+          jenjang: item.jenjang,
+          kabupatenKota: item.kabupatenKota,
+          activity: live?.activity || 'online',
+          currentSection: live?.currentSection || '',
+          sessionId: live?.sessionId || '',
+          lastActiveMs: live?.lastActiveMs || Date.now(),
+        });
+      }
+      return;
+    }
     if (action === 'form') {
       if (canOpenFormForSearchItem(item.npsn)) {
         handleOpenForm(item.jenjang, item.npsn);
@@ -913,7 +931,7 @@ export function App() {
       ? operatorSession.npsn.replace(/\D/g, '')
       : '';
     return (
-      <div className="absolute right-0 top-full mt-1.5 w-[340px] sm:w-[400px] max-w-[92vw] bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 overflow-hidden z-50">
+      <div className="absolute right-0 top-full mt-1.5 w-[350px] sm:w-[440px] max-w-[94vw] bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 overflow-hidden z-50">
         {headerSearchMatches.items.length === 0 ? (
           <div className="px-4 py-6 text-center text-xs text-slate-500">
             Sekolah <strong className="text-slate-700">&ldquo;{headerSearchQuery.trim()}&rdquo;</strong> tidak ditemukan.
@@ -979,6 +997,17 @@ export function App() {
                           className="px-2 py-1 text-[11px] font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-md whitespace-nowrap"
                         >
                           {item.kind === 'sudah' ? 'Form' : 'Input'}
+                        </button>
+                      )}
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectHeaderSearchItem(item, 'chat')}
+                          title={`Chat dengan ${item.namaSekolah}`}
+                          className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md whitespace-nowrap transition-colors"
+                        >
+                          <MessageSquare className="w-3 h-3 shrink-0" />
+                          Chat
                         </button>
                       )}
                     </div>
@@ -1408,6 +1437,14 @@ export function App() {
         activeNpsn={activeChatNpsn}
         isFormPage={route.page === 'form'}
         onOpenSchoolForm={handleOpenForm}
+        onOpenSchoolDetail={
+          isAdmin
+            ? (npsn) => {
+                setQuickDetailNpsn(npsn);
+                void loadSchools(false);
+              }
+            : undefined
+        }
         onAdminInboxStatsChange={setAdminChatStats}
         onOpenCreateSchool={isAdmin ? handleOpenCreateSchoolFromAnywhere : undefined}
         onOpenOnlineOperators={
@@ -1467,6 +1504,27 @@ export function App() {
             setQuickDetailNpsn(null);
             handleOpenForm(jenjang, npsn);
           }}
+          onChatSchool={
+            isAdmin
+              ? (school) => {
+                  setQuickDetailNpsn(null);
+                  const cleanNpsn = school.npsn.replace(/\D/g, '');
+                  const live = onlineOperators.find(
+                    (op) => op.npsn.replace(/\D/g, '') === cleanNpsn
+                  );
+                  handleChatOnlineOperator({
+                    npsn: school.npsn,
+                    namaSekolah: school.namaSekolah,
+                    jenjang: school.jenjang,
+                    kabupatenKota: school.kabupatenKota,
+                    activity: live?.activity || 'online',
+                    currentSection: live?.currentSection || '',
+                    sessionId: live?.sessionId || '',
+                    lastActiveMs: live?.lastActiveMs || Date.now(),
+                  });
+                }
+              : undefined
+          }
           onDeleteSchool={async (npsn) => {
             await handleDeleteSchool(npsn);
             setQuickDetailNpsn(null);

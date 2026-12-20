@@ -744,7 +744,7 @@ export function KabupatenSchoolsModal({
     <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-5">
       <div className="bg-white border border-slate-200 rounded-xl shadow-2xl w-full max-w-[96vw] xl:max-w-7xl max-h-[88vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 bg-[#1F4E78] text-white flex flex-wrap items-start justify-between gap-3 shrink-0">
+        <div className="px-5 py-4 bg-[#1F4E78] text-white flex items-start justify-between gap-4 shrink-0">
           <div className="min-w-0">
             <p className="text-xs text-sky-200 font-medium">
               {isRuangMode
@@ -758,24 +758,37 @@ export function KabupatenSchoolsModal({
               {formatNumber(unreportedMasterSchools.length)}
             </p>
           </div>
-          <div className="flex items-center gap-2.5 ml-auto">
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 text-white/80 hover:text-white rounded-lg hover:bg-white/10 transition-colors shrink-0"
+            aria-label="Tutup modal"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Bar Pilihan Cepat: Peserta Didik | Gedung & Ruang */}
+        <div className="px-5 py-2.5 bg-sky-50/90 border-b border-sky-200/80 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-bold text-[#1F4E78] mr-1">Tampilan Data:</span>
             <div
               role="tablist"
               aria-label="Pilih tampilan data"
-              className="inline-flex items-center p-1 bg-white/15 border border-white/25 rounded-lg"
+              className="inline-flex items-center gap-2"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={!isRuangMode}
                 onClick={() => handleModeChange('siswa')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-all whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                   !isRuangMode
-                    ? 'bg-white text-[#1F4E78] shadow-sm'
-                    : 'text-white/90 hover:text-white hover:bg-white/10'
+                    ? 'bg-[#0D6EFD] text-white shadow-md ring-2 ring-[#0D6EFD]/25'
+                    : 'bg-white text-[#1F4E78] border border-sky-300 hover:bg-sky-100 hover:border-[#0D6EFD]/60 hover:text-[#0D6EFD]'
                 }`}
               >
-                <Users className="w-3.5 h-3.5" />
+                <Users className="w-3.5 h-3.5 shrink-0" />
                 Peserta Didik
               </button>
               <button
@@ -783,25 +796,20 @@ export function KabupatenSchoolsModal({
                 role="tab"
                 aria-selected={isRuangMode}
                 onClick={() => handleModeChange('ruang')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md transition-all whitespace-nowrap ${
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                   isRuangMode
-                    ? 'bg-white text-[#1F4E78] shadow-sm'
-                    : 'text-white/90 hover:text-white hover:bg-white/10'
+                    ? 'bg-[#0D6EFD] text-white shadow-md ring-2 ring-[#0D6EFD]/25'
+                    : 'bg-white text-[#1F4E78] border border-sky-300 hover:bg-sky-100 hover:border-[#0D6EFD]/60 hover:text-[#0D6EFD]'
                 }`}
               >
-                <Building2 className="w-3.5 h-3.5" />
+                <Building2 className="w-3.5 h-3.5 shrink-0" />
                 Gedung &amp; Ruang
               </button>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-1.5 text-white/80 hover:text-white rounded-lg hover:bg-white/10 transition-colors"
-              aria-label="Tutup modal"
-            >
-              <X className="w-5 h-5" />
-            </button>
           </div>
+          <span className="text-[11px] text-slate-600 hidden md:inline">
+            Pindah cepat antara rincian peserta didik dan kondisi ruang/usulan tanpa menutup jendela.
+          </span>
         </div>
 
         {/* Filter Status, Jenjang, Pencarian & Export Khusus Admin */}
