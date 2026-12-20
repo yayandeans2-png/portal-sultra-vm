@@ -241,6 +241,7 @@ export function DashboardRekapPage({
     dir: 'asc',
   });
   const [selectedKabModal, setSelectedKabModal] = useState<string | null>(null);
+  const [selectedKabModalMode, setSelectedKabModalMode] = useState<'siswa' | 'ruang'>('siswa');
 
   // Modal Detail Sekolah
   const [detailSchoolNpsn, setDetailSchoolNpsn] = useState<string | null>(null);
@@ -3724,7 +3725,10 @@ export function DashboardRekapPage({
                 {sortedKabRows.map((r) => (
                   <tr
                     key={r.kabupatenKota}
-                    onClick={() => setSelectedKabModal(r.kabupatenKota)}
+                    onClick={() => {
+                      setSelectedKabModalMode('siswa');
+                      setSelectedKabModal(r.kabupatenKota);
+                    }}
                     className="hover:bg-sky-50/70 cursor-pointer transition-colors"
                   >
                     <td className="py-2.5 px-2.5 font-semibold text-[#1F4E78] hover:underline whitespace-nowrap">
@@ -3921,7 +3925,10 @@ export function DashboardRekapPage({
                 {sortedKabRuangRows.map((r) => (
                   <tr
                     key={r.kabupatenKota}
-                    onClick={() => setSelectedKabModal(r.kabupatenKota)}
+                    onClick={() => {
+                      setSelectedKabModalMode('ruang');
+                      setSelectedKabModal(r.kabupatenKota);
+                    }}
                     className="hover:bg-sky-50/70 cursor-pointer transition-colors"
                   >
                     <td className="py-2.5 px-2.5 font-semibold text-[#1F4E78] hover:underline whitespace-nowrap">
@@ -6534,6 +6541,7 @@ export function DashboardRekapPage({
       {/* MODAL DAFTAR SEKOLAH PER KABUPATEN/KOTA */}
       <KabupatenSchoolsModal
         kabupatenKota={activeKabModalData?.kabupatenKota || null}
+        viewMode={selectedKabModalMode}
         schools={activeKabModalData?.schools || []}
         masterSchools={
           activeKabModalData
@@ -6545,7 +6553,7 @@ export function DashboardRekapPage({
         onClose={() => setSelectedKabModal(null)}
         onOpenDetail={(rec) => {
           setSelectedKabModal(null);
-          openDetailModal(rec, 'identitas');
+          openDetailModal(rec, selectedKabModalMode === 'ruang' ? 'gedung' : 'rekapSiswa');
         }}
         onEditSchool={(jenjang, npsn) => {
           setSelectedKabModal(null);

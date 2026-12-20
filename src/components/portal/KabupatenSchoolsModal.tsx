@@ -24,8 +24,11 @@ import {
 import { exportRowsToCsv, exportRowsToExcel } from '../../services/portalDataService';
 import { formatNumber } from '../../utils/exportUtils';
 
+export type KabupatenModalViewMode = 'siswa' | 'ruang';
+
 interface KabupatenSchoolsModalProps {
   kabupatenKota: string | null;
+  viewMode?: KabupatenModalViewMode;
   schools: PortalSchoolRecord[];
   masterSchools: NormalizedMasterSchool[];
   patokanCount: number;
@@ -49,13 +52,52 @@ type ModalSortKey =
   | 'statusSekolah'
   | 'statusPengiriman'
   | 'siswa'
+  | 'mampuTidak'
+  | 'mampuKip'
+  | 'mampuPip'
+  | 'totalMampu'
+  | 'kip'
+  | 'pip'
+  | 'belum'
   | 'km'
   | 'ruang'
+  | 'baik'
+  | 'rusakRingan'
+  | 'rusakSedang'
+  | 'rusakBerat'
   | 'rusak'
   | 'usulanKurang';
 
+function getStudentBreakdown(st: ReturnType<typeof computeSchoolStats>) {
+  const totalSiswa = st.rekapSiswa.totalSiswa;
+  const totalKm = st.rekapSiswa.totalKurangMampu;
+  const totalMampu = Math.max(0, totalSiswa - totalKm);
+  const mampuPip = Math.min(totalMampu, Math.max(0, Number(st.rekapSiswa.mampuPip) || 0));
+  const mampuKip = Math.min(
+    Math.max(0, totalMampu - mampuPip),
+    Math.max(0, Number(st.rekapSiswa.mampuKip) || 0)
+  );
+  const mampuBantuan = Math.min(
+    totalMampu,
+    Math.max(mampuPip + mampuKip, Number(st.rekapSiswa.mampuBantuan) || 0)
+  );
+  const mampuTidak = Math.max(0, totalMampu - mampuBantuan);
+  return {
+    totalSiswa,
+    mampuTidak,
+    mampuKip,
+    mampuPip,
+    totalMampu,
+    kip: st.rekapSiswa.kurangMampuKip,
+    pip: st.rekapSiswa.kurangMampuPip,
+    belum: st.rekapSiswa.kurangMampuBelum,
+    totalKm,
+  };
+}
+
 export function KabupatenSchoolsModal({
   kabupatenKota,
+  viewMode = 'siswa',
   schools,
   masterSchools,
   patokanCount,
@@ -88,7 +130,7 @@ export function KabupatenSchoolsModal({
     setExportScope('aktif');
     setSortState({ key: 'namaSekolah', dir: 'asc' });
     setDeleteTarget(null);
-  }, [kabupatenKota]);
+  }, [kabupatenKota, viewMode]);
 
   const toggleSort = (key: ModalSortKey) => {
     setSortState((prev) =>
@@ -138,6 +180,7 @@ export function KabupatenSchoolsModal({
     const dirMult = sortState.dir === 'asc' ? 1 : -1;
     return [...base].sort((a, b) => {
       const getVal = (item: typeof base[number]): string | number => {
+        const sb = getStudentBreakdown(item.stats);
         switch (sortState.key) {
           case 'npsn':
             return item.rec.npsn;
@@ -148,11 +191,33 @@ export function KabupatenSchoolsModal({
           case 'statusPengiriman':
             return 0;
           case 'siswa':
-            return item.stats.rekapSiswa.totalSiswa;
+            return sb.totalSiswa;
+          case 'mampuTidak':
+            return sb.mampuTidak;
+          case 'mampuKip':
+            return sb.mampuKip;
+          case 'mampuPip':
+            return sb.mampuPip;
+          case 'totalMampu':
+            return sb.totalMampu;
+          case 'kip':
+            return sb.kip;
+          case 'pip':
+            return sb.pip;
+          case 'belum':
+            return sb.belum;
           case 'km':
-            return item.stats.rekapSiswa.totalKurangMampu;
+            return sb.totalKm;
           case 'ruang':
             return item.stats.totalRuang;
+          case 'baik':
+            return item.stats.ruangBaik;
+          case 'rusakRingan':
+            return item.stats.ruangRusakRingan;
+          case 'rusakSedang':
+            return item.stats.ruangRusakSedang;
+          case 'rusakBerat':
+            return item.stats.ruangRusakBerat;
           case 'rusak':
             return item.stats.ruangRusakTotal;
           case 'usulanKurang':
@@ -230,6 +295,7 @@ export function KabupatenSchoolsModal({
     return combined.sort((a, b) => {
       const getVal = (item: CombinedRow): string | number => {
         if (item.kind === 'sudah') {
+          const sb = getStudentBreakdown(item.stats);
           switch (sortState.key) {
             case 'npsn':
               return item.rec.npsn;
@@ -240,11 +306,33 @@ export function KabupatenSchoolsModal({
             case 'statusPengiriman':
               return 0;
             case 'siswa':
-              return item.stats.rekapSiswa.totalSiswa;
+              return sb.totalSiswa;
+            case 'mampuTidak':
+              return sb.mampuTidak;
+            case 'mampuKip':
+              return sb.mampuKip;
+            case 'mampuPip':
+              return sb.mampuPip;
+            case 'totalMampu':
+              return sb.totalMampu;
+            case 'kip':
+              return sb.kip;
+            case 'pip':
+              return sb.pip;
+            case 'belum':
+              return sb.belum;
             case 'km':
-              return item.stats.rekapSiswa.totalKurangMampu;
+              return sb.totalKm;
             case 'ruang':
               return item.stats.totalRuang;
+            case 'baik':
+              return item.stats.ruangBaik;
+            case 'rusakRingan':
+              return item.stats.ruangRusakRingan;
+            case 'rusakSedang':
+              return item.stats.ruangRusakSedang;
+            case 'rusakBerat':
+              return item.stats.ruangRusakBerat;
             case 'rusak':
               return item.stats.ruangRusakTotal;
             case 'usulanKurang':
@@ -263,8 +351,19 @@ export function KabupatenSchoolsModal({
           case 'statusPengiriman':
             return 1;
           case 'siswa':
+          case 'mampuTidak':
+          case 'mampuKip':
+          case 'mampuPip':
+          case 'totalMampu':
+          case 'kip':
+          case 'pip':
+          case 'belum':
           case 'km':
           case 'ruang':
+          case 'baik':
+          case 'rusakRingan':
+          case 'rusakSedang':
+          case 'rusakBerat':
           case 'rusak':
           case 'usulanKurang':
             return -1;
@@ -287,56 +386,153 @@ export function KabupatenSchoolsModal({
     });
   }, [filteredSudah, filteredBelum, sortState]);
 
+  const visibleTotals = useMemo(() => {
+    return filteredSudah.reduce(
+      (acc, { stats }) => {
+        const sb = getStudentBreakdown(stats);
+        return {
+          totalSiswa: acc.totalSiswa + sb.totalSiswa,
+          mampuTidak: acc.mampuTidak + sb.mampuTidak,
+          mampuKip: acc.mampuKip + sb.mampuKip,
+          mampuPip: acc.mampuPip + sb.mampuPip,
+          totalMampu: acc.totalMampu + sb.totalMampu,
+          kip: acc.kip + sb.kip,
+          pip: acc.pip + sb.pip,
+          belum: acc.belum + sb.belum,
+          totalKm: acc.totalKm + sb.totalKm,
+          ruang: acc.ruang + stats.totalRuang,
+          baik: acc.baik + stats.ruangBaik,
+          rusakRingan: acc.rusakRingan + stats.ruangRusakRingan,
+          rusakSedang: acc.rusakSedang + stats.ruangRusakSedang,
+          rusakBerat: acc.rusakBerat + stats.ruangRusakBerat,
+          rusak: acc.rusak + stats.ruangRusakTotal,
+          usulanKurang: acc.usulanKurang + stats.totalUsulanKurang,
+        };
+      },
+      {
+        totalSiswa: 0,
+        mampuTidak: 0,
+        mampuKip: 0,
+        mampuPip: 0,
+        totalMampu: 0,
+        kip: 0,
+        pip: 0,
+        belum: 0,
+        totalKm: 0,
+        ruang: 0,
+        baik: 0,
+        rusakRingan: 0,
+        rusakSedang: 0,
+        rusakBerat: 0,
+        rusak: 0,
+        usulanKurang: 0,
+      }
+    );
+  }, [filteredSudah]);
+
   if (!kabupatenKota) return null;
+
+  const isRuangMode = viewMode === 'ruang';
 
   const handleExport = (format: 'xlsx' | 'csv') => {
     if (!isAdmin) return;
     const effectiveScope = exportScope === 'aktif' ? statusTab : exportScope;
     const dateTag = new Date().toISOString().slice(0, 10);
     const safeKab = kabupatenKota.replace(/[^a-zA-Z0-9]+/g, '_').replace(/^_|_$/g, '');
+    const modeTag = isRuangMode ? 'Gedung_Ruang' : 'Peserta_Didik';
 
     if (effectiveScope === 'sudah') {
-      const headers = [
-        'No',
-        'NPSN',
-        'Nama Sekolah',
-        'Satuan Pendidikan',
-        'Status Sekolah',
-        'Kabupaten / Kota',
-        'Status Pengiriman',
-        'Kepala Sekolah',
-        'Total Siswa',
-        'Kurang Mampu',
-        'Total Ruang',
-        'Ruang Rusak',
-        'Usulan Kurang',
-        'Terakhir Diperbarui',
-      ];
-      const rows = filteredSudah.map(({ rec, stats: st }, idx) => [
-        idx + 1,
-        rec.npsn,
-        rec.identitas.namaSekolah,
-        rec.identitas.jenjang,
-        rec.identitas.statusSekolah,
-        rec.identitas.kabupatenKota,
-        'Sudah Mengirim',
-        rec.identitas.namaKepalaSekolah || '-',
-        st.rekapSiswa.totalSiswa,
-        st.rekapSiswa.totalKurangMampu,
-        st.totalRuang,
-        st.ruangRusakTotal,
-        st.totalUsulanKurang,
-        rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('id-ID') : '-',
-      ]);
+      const headers = isRuangMode
+        ? [
+            'No',
+            'NPSN',
+            'Nama Sekolah',
+            'Satuan Pendidikan',
+            'Status Sekolah',
+            'Kabupaten / Kota',
+            'Status Pengiriman',
+            'Kepala Sekolah',
+            'Total Ruang',
+            'Baik',
+            'Rusak Ringan',
+            'Rusak Sedang',
+            'Rusak Berat',
+            'Total Rusak',
+            'Usulan Kekurangan',
+            'Terakhir Diperbarui',
+          ]
+        : [
+            'No',
+            'NPSN',
+            'Nama Sekolah',
+            'Satuan Pendidikan',
+            'Status Sekolah',
+            'Kabupaten / Kota',
+            'Status Pengiriman',
+            'Kepala Sekolah',
+            'Total Siswa',
+            'Siswa Mampu Non KIP/PIP',
+            'Siswa Mampu KIP',
+            'Siswa Mampu PIP',
+            'Total Siswa Mampu',
+            'Kurang Mampu KIP',
+            'Kurang Mampu PIP',
+            'Kurang Mampu Belum KIP/PIP',
+            'Total Kurang Mampu',
+            'Terakhir Diperbarui',
+          ];
+      const rows = filteredSudah.map(({ rec, stats: st }, idx) => {
+        if (isRuangMode) {
+          return [
+            idx + 1,
+            rec.npsn,
+            rec.identitas.namaSekolah,
+            rec.identitas.jenjang,
+            rec.identitas.statusSekolah,
+            rec.identitas.kabupatenKota,
+            'Sudah Input',
+            rec.identitas.namaKepalaSekolah || '-',
+            st.totalRuang,
+            st.ruangBaik,
+            st.ruangRusakRingan,
+            st.ruangRusakSedang,
+            st.ruangRusakBerat,
+            st.ruangRusakTotal,
+            st.totalUsulanKurang,
+            rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('id-ID') : '-',
+          ];
+        }
+        const sb = getStudentBreakdown(st);
+        return [
+          idx + 1,
+          rec.npsn,
+          rec.identitas.namaSekolah,
+          rec.identitas.jenjang,
+          rec.identitas.statusSekolah,
+          rec.identitas.kabupatenKota,
+          'Sudah Input',
+          rec.identitas.namaKepalaSekolah || '-',
+          sb.totalSiswa,
+          sb.mampuTidak,
+          sb.mampuKip,
+          sb.mampuPip,
+          sb.totalMampu,
+          sb.kip,
+          sb.pip,
+          sb.belum,
+          sb.totalKm,
+          rec.updatedAt ? new Date(rec.updatedAt).toLocaleString('id-ID') : '-',
+        ];
+      });
       if (format === 'xlsx') {
         exportRowsToExcel(
-          `Sekolah_Sudah_Mengirim_${safeKab}_${dateTag}.xlsx`,
-          'Sudah_Mengirim',
+          `Rekap_${modeTag}_Sudah_Input_${safeKab}_${dateTag}.xlsx`,
+          'Sudah_Input',
           headers,
           rows
         );
       } else {
-        exportRowsToCsv(`Sekolah_Sudah_Mengirim_${safeKab}_${dateTag}.csv`, headers, rows);
+        exportRowsToCsv(`Rekap_${modeTag}_Sudah_Input_${safeKab}_${dateTag}.csv`, headers, rows);
       }
       return;
     }
@@ -358,37 +554,81 @@ export function KabupatenSchoolsModal({
         m.jenjang,
         m.statusSekolah,
         m.kabupatenKota,
-        'Belum Mengirim',
+        'Belum Input',
       ]);
       if (format === 'xlsx') {
         exportRowsToExcel(
-          `Sekolah_Belum_Mengirim_${safeKab}_${dateTag}.xlsx`,
-          'Belum_Mengirim',
+          `Sekolah_Belum_Input_${safeKab}_${dateTag}.xlsx`,
+          'Belum_Input',
           headers,
           rows
         );
       } else {
-        exportRowsToCsv(`Sekolah_Belum_Mengirim_${safeKab}_${dateTag}.csv`, headers, rows);
+        exportRowsToCsv(`Sekolah_Belum_Input_${safeKab}_${dateTag}.csv`, headers, rows);
       }
       return;
     }
 
     // Gabungan Sudah & Belum
-    const headers = [
-      'No',
-      'NPSN',
-      'Nama Sekolah',
-      'Satuan Pendidikan',
-      'Status Sekolah',
-      'Kabupaten / Kota',
-      'Status Pengiriman',
-      'Total Siswa',
-      'Total Ruang',
-      'Ruang Rusak',
-      'Terakhir Diperbarui',
-    ];
+    const headers = isRuangMode
+      ? [
+          'No',
+          'NPSN',
+          'Nama Sekolah',
+          'Satuan Pendidikan',
+          'Status Sekolah',
+          'Kabupaten / Kota',
+          'Status Pengiriman',
+          'Total Ruang',
+          'Baik',
+          'Rusak Ringan',
+          'Rusak Sedang',
+          'Rusak Berat',
+          'Total Rusak',
+          'Usulan Kekurangan',
+          'Terakhir Diperbarui',
+        ]
+      : [
+          'No',
+          'NPSN',
+          'Nama Sekolah',
+          'Satuan Pendidikan',
+          'Status Sekolah',
+          'Kabupaten / Kota',
+          'Status Pengiriman',
+          'Total Siswa',
+          'Siswa Mampu Non KIP/PIP',
+          'Siswa Mampu KIP',
+          'Siswa Mampu PIP',
+          'Total Siswa Mampu',
+          'Kurang Mampu KIP',
+          'Kurang Mampu PIP',
+          'Kurang Mampu Belum KIP/PIP',
+          'Total Kurang Mampu',
+          'Terakhir Diperbarui',
+        ];
     const combinedRows: (string | number)[][] = filteredSemua.map((item, idx) => {
       if (item.kind === 'sudah') {
+        if (isRuangMode) {
+          return [
+            idx + 1,
+            item.rec.npsn,
+            item.rec.identitas.namaSekolah,
+            item.rec.identitas.jenjang,
+            item.rec.identitas.statusSekolah,
+            item.rec.identitas.kabupatenKota,
+            'Sudah Input',
+            item.stats.totalRuang,
+            item.stats.ruangBaik,
+            item.stats.ruangRusakRingan,
+            item.stats.ruangRusakSedang,
+            item.stats.ruangRusakBerat,
+            item.stats.ruangRusakTotal,
+            item.stats.totalUsulanKurang,
+            item.rec.updatedAt ? new Date(item.rec.updatedAt).toLocaleString('id-ID') : '-',
+          ];
+        }
+        const sb = getStudentBreakdown(item.stats);
         return [
           idx + 1,
           item.rec.npsn,
@@ -396,11 +636,36 @@ export function KabupatenSchoolsModal({
           item.rec.identitas.jenjang,
           item.rec.identitas.statusSekolah,
           item.rec.identitas.kabupatenKota,
-          'Sudah Mengirim',
-          item.stats.rekapSiswa.totalSiswa,
-          item.stats.totalRuang,
-          item.stats.ruangRusakTotal,
+          'Sudah Input',
+          sb.totalSiswa,
+          sb.mampuTidak,
+          sb.mampuKip,
+          sb.mampuPip,
+          sb.totalMampu,
+          sb.kip,
+          sb.pip,
+          sb.belum,
+          sb.totalKm,
           item.rec.updatedAt ? new Date(item.rec.updatedAt).toLocaleString('id-ID') : '-',
+        ];
+      }
+      if (isRuangMode) {
+        return [
+          idx + 1,
+          item.master.npsn,
+          item.master.namaSekolah,
+          item.master.jenjang,
+          item.master.statusSekolah,
+          item.master.kabupatenKota,
+          'Belum Input',
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          '-',
         ];
       }
       return [
@@ -410,7 +675,13 @@ export function KabupatenSchoolsModal({
         item.master.jenjang,
         item.master.statusSekolah,
         item.master.kabupatenKota,
-        'Belum Mengirim',
+        'Belum Input',
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
         0,
         0,
         0,
@@ -419,13 +690,13 @@ export function KabupatenSchoolsModal({
     });
     if (format === 'xlsx') {
       exportRowsToExcel(
-        `Status_Pengiriman_Sekolah_${safeKab}_${dateTag}.xlsx`,
-        'Status_Pengiriman',
+        `Rekap_${modeTag}_${safeKab}_${dateTag}.xlsx`,
+        modeTag,
         headers,
         combinedRows
       );
     } else {
-      exportRowsToCsv(`Status_Pengiriman_Sekolah_${safeKab}_${dateTag}.csv`, headers, combinedRows);
+      exportRowsToCsv(`Rekap_${modeTag}_${safeKab}_${dateTag}.csv`, headers, combinedRows);
     }
   };
 
@@ -433,21 +704,25 @@ export function KabupatenSchoolsModal({
     statusTab === 'semua'
       ? 'Semua'
       : statusTab === 'sudah'
-      ? 'Sudah Mengirim'
-      : 'Belum Mengirim';
+      ? 'Sudah Input'
+      : 'Belum Input';
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-3 sm:p-5">
-      <div className="bg-white border border-slate-200 rounded-xl shadow-2xl w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden">
+      <div className="bg-white border border-slate-200 rounded-xl shadow-2xl w-full max-w-[96vw] xl:max-w-7xl max-h-[88vh] flex flex-col overflow-hidden">
         {/* Header */}
         <div className="px-5 py-4 bg-[#1F4E78] text-white flex items-start justify-between gap-4 shrink-0">
           <div>
-            <p className="text-xs text-sky-200 font-medium">Daftar Sekolah per Wilayah</p>
+            <p className="text-xs text-sky-200 font-medium">
+              {isRuangMode
+                ? 'Rekap Gedung & Ruang per Sekolah'
+                : 'Rekap Peserta Didik per Sekolah'}
+            </p>
             <h3 className="text-lg font-bold mt-0.5">{kabupatenKota}</h3>
             <p className="text-xs text-sky-100 mt-0.5 font-mono tabular-nums">
-              Sudah Mengirim: {formatNumber(schools.length)} · Belum Mengirim:{' '}
-              {formatNumber(unreportedMasterSchools.length)} · Total Patokan:{' '}
-              {formatNumber(patokanCount)} satuan pendidikan
+              Satuan Pendidikan: {formatNumber(patokanCount)} · Satuan Pendidikan Sudah Input:{' '}
+              {formatNumber(schools.length)} · Satuan Pendidikan Belum Input:{' '}
+              {formatNumber(unreportedMasterSchools.length)}
             </p>
           </div>
           <button
@@ -557,87 +832,586 @@ export function KabupatenSchoolsModal({
         {/* Tabel Daftar Sekolah */}
         <div className="overflow-auto flex-1">
           {statusTab === 'semua' ? (
-            <table className="w-full text-left border-collapse text-xs">
+            <table className="w-full text-left border-collapse text-[11px] sm:text-xs">
               <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
                 <tr>
-                  <th className="py-2.5 px-3 font-semibold w-10 text-center">No</th>
+                  <th className="py-2.5 px-2.5 font-semibold w-10 text-center">No</th>
                   <th
                     onClick={() => toggleSort('npsn')}
-                    className="py-2.5 px-3 font-semibold whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-2.5 font-semibold whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                   >
                     NPSN {renderSortIcon('npsn')}
                   </th>
                   <th
                     onClick={() => toggleSort('namaSekolah')}
-                    className="py-2.5 px-3 font-semibold min-w-[200px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-2.5 font-semibold min-w-[190px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                   >
-                    Nama Sekolah {renderSortIcon('namaSekolah')}
+                    Data Sekolah {renderSortIcon('namaSekolah')}
                   </th>
                   <th
                     onClick={() => toggleSort('jenjang')}
-                    className="py-2.5 px-3 font-semibold whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-2 font-semibold whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                   >
                     Satuan Pendidikan {renderSortIcon('jenjang')}
                   </th>
                   <th
                     onClick={() => toggleSort('statusPengiriman')}
-                    className="py-2.5 px-3 font-semibold whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                    className="py-2.5 px-2 font-semibold whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
                   >
-                    Status Pengiriman {renderSortIcon('statusPengiriman')}
+                    Status Input {renderSortIcon('statusPengiriman')}
                   </th>
-                  <th
-                    onClick={() => toggleSort('siswa')}
-                    className="py-2.5 px-3 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    Siswa {renderSortIcon('siswa')}
-                  </th>
-                  <th
-                    onClick={() => toggleSort('km')}
-                    className="py-2.5 px-3 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    KM {renderSortIcon('km')}
-                  </th>
-                  <th
-                    onClick={() => toggleSort('ruang')}
-                    className="py-2.5 px-3 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    Ruang {renderSortIcon('ruang')}
-                  </th>
-                  <th
-                    onClick={() => toggleSort('rusak')}
-                    className="py-2.5 px-3 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    Rusak {renderSortIcon('rusak')}
-                  </th>
-                  <th
-                    onClick={() => toggleSort('usulanKurang')}
-                    className="py-2.5 px-3 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    Usulan Kurang {renderSortIcon('usulanKurang')}
-                  </th>
-                  <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Aksi</th>
+                  {isRuangMode ? (
+                    <>
+                      <th
+                        onClick={() => toggleSort('ruang')}
+                        className="py-2.5 px-2 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Total Ruang {renderSortIcon('ruang')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('baik')}
+                        className="py-2.5 px-2 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Baik {renderSortIcon('baik')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('rusakRingan')}
+                        className="py-2.5 px-2 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Rusak Ringan {renderSortIcon('rusakRingan')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('rusakSedang')}
+                        className="py-2.5 px-2 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Rusak Sedang {renderSortIcon('rusakSedang')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('rusakBerat')}
+                        className="py-2.5 px-2 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Rusak Berat {renderSortIcon('rusakBerat')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('rusak')}
+                        className="py-2.5 px-2 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Total Rusak {renderSortIcon('rusak')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('usulanKurang')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Usulan Kekurangan {renderSortIcon('usulanKurang')}
+                      </th>
+                    </>
+                  ) : (
+                    <>
+                      <th
+                        onClick={() => toggleSort('siswa')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Total Siswa {renderSortIcon('siswa')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('mampuTidak')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[98px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Siswa Mampu Non KIP/PIP {renderSortIcon('mampuTidak')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('mampuKip')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[86px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Siswa Mampu KIP {renderSortIcon('mampuKip')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('mampuPip')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[86px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Siswa Mampu PIP {renderSortIcon('mampuPip')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('totalMampu')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[90px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Total Siswa Mampu {renderSortIcon('totalMampu')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('kip')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[88px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Kurang Mampu KIP {renderSortIcon('kip')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('pip')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[88px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Kurang Mampu PIP {renderSortIcon('pip')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('belum')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[102px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Kurang Mampu Belum KIP/PIP {renderSortIcon('belum')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('km')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Total Kurang Mampu {renderSortIcon('km')}
+                      </th>
+                    </>
+                  )}
+                  <th className="py-2.5 px-2.5 font-semibold text-right whitespace-nowrap">Aksi</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
                 {filteredSemua.length === 0 ? (
                   <tr>
-                    <td colSpan={11} className="py-10 text-center text-slate-500">
+                    <td
+                      colSpan={isRuangMode ? 13 : 15}
+                      className="py-10 text-center text-slate-500"
+                    >
                       Tidak ada sekolah yang sesuai dengan filter pada wilayah ini.
                     </td>
                   </tr>
                 ) : (
-                  filteredSemua.map((item, idx) => {
-                    if (item.kind === 'sudah') {
-                      const { rec, stats: st } = item;
+                  <>
+                    {filteredSemua.map((item, idx) => {
+                      if (item.kind === 'sudah') {
+                        const { rec, stats: st } = item;
+                        const sb = getStudentBreakdown(st);
+                        return (
+                          <tr
+                            key={`sudah-${rec.npsn}`}
+                            className="hover:bg-sky-50/50 transition-colors"
+                          >
+                            <td className="py-2.5 px-2.5 text-center font-mono tabular-nums text-slate-500">
+                              {idx + 1}
+                            </td>
+                            <td className="py-2.5 px-2.5 font-mono tabular-nums font-semibold text-[#1F4E78] whitespace-nowrap">
+                              {rec.npsn}
+                            </td>
+                            <td className="py-2.5 px-2.5">
+                              <div className="font-semibold text-slate-900">
+                                {rec.identitas.namaSekolah}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                {rec.identitas.statusSekolah} · Kepsek:{' '}
+                                {rec.identitas.namaKepalaSekolah || '-'}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-2 font-semibold text-slate-700 whitespace-nowrap">
+                              {rec.identitas.jenjang}
+                            </td>
+                            <td className="py-2.5 px-2 whitespace-nowrap">
+                              <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Sudah Input
+                              </span>
+                            </td>
+                            {isRuangMode ? (
+                              <>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                  {formatNumber(st.totalRuang)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700">
+                                  {formatNumber(st.ruangBaik)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-700">
+                                  {formatNumber(st.ruangRusakRingan)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-orange-700">
+                                  {formatNumber(st.ruangRusakSedang)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-700">
+                                  {formatNumber(st.ruangRusakBerat)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-red-800">
+                                  {formatNumber(st.ruangRusakTotal)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-amber-700">
+                                  {formatNumber(st.totalUsulanKurang)}
+                                </td>
+                              </>
+                            ) : (
+                              <>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                  {formatNumber(sb.totalSiswa)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600">
+                                  {formatNumber(sb.mampuTidak)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-pink-700">
+                                  {formatNumber(sb.mampuKip)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-violet-700">
+                                  {formatNumber(sb.mampuPip)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-emerald-700">
+                                  {formatNumber(sb.totalMampu)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700">
+                                  {formatNumber(sb.kip)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
+                                  {formatNumber(sb.pip)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-amber-700">
+                                  {formatNumber(sb.belum)}
+                                </td>
+                                <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                  {formatNumber(sb.totalKm)}
+                                </td>
+                              </>
+                            )}
+                            <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => onOpenDetail(rec)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#1F4E78] bg-sky-50 border border-sky-200 hover:bg-sky-100 rounded-md transition-colors"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  Detail
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onEditSchool(rec.identitas.jenjang, rec.npsn)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-md transition-colors"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                  Edit
+                                </button>
+                                {isAdmin && onChatSchool && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onChatSchool({
+                                        npsn: rec.npsn,
+                                        namaSekolah: rec.identitas.namaSekolah,
+                                        jenjang: rec.identitas.jenjang,
+                                        kabupatenKota: rec.identitas.kabupatenKota,
+                                      })
+                                    }
+                                    title={`Chat dengan ${rec.identitas.namaSekolah}`}
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md transition-colors"
+                                  >
+                                    <MessageSquare className="w-3.5 h-3.5" />
+                                    Chat
+                                  </button>
+                                )}
+                                {isAdmin && onDeleteSchool && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setDeleteTarget({
+                                        npsn: rec.npsn,
+                                        namaSekolah: rec.identitas.namaSekolah,
+                                        jenjang: rec.identitas.jenjang,
+                                      })
+                                    }
+                                    title={`Hapus data laporan ${rec.identitas.namaSekolah}`}
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-md transition-colors"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    Hapus
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      }
+
+                      const m = item.master;
+                      const dashCount = isRuangMode ? 7 : 9;
                       return (
-                        <tr key={`sudah-${rec.npsn}`} className="hover:bg-sky-50/50 transition-colors">
-                          <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-500">
+                        <tr
+                          key={`belum-${m.npsn}`}
+                          className="hover:bg-amber-50/40 transition-colors"
+                        >
+                          <td className="py-2.5 px-2.5 text-center font-mono tabular-nums text-slate-500">
                             {idx + 1}
                           </td>
-                          <td className="py-2.5 px-3 font-mono tabular-nums font-semibold text-[#1F4E78] whitespace-nowrap">
+                          <td className="py-2.5 px-2.5 font-mono tabular-nums font-semibold text-[#1F4E78] whitespace-nowrap">
+                            {m.npsn}
+                          </td>
+                          <td className="py-2.5 px-2.5">
+                            <div className="font-semibold text-slate-900">{m.namaSekolah}</div>
+                            <div className="text-[11px] text-slate-500">{m.statusSekolah}</div>
+                          </td>
+                          <td className="py-2.5 px-2 font-semibold text-slate-700 whitespace-nowrap">
+                            {m.jenjang}
+                          </td>
+                          <td className="py-2.5 px-2 whitespace-nowrap">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                              Belum Input
+                            </span>
+                          </td>
+                          {Array.from({ length: dashCount }).map((_, dIdx) => (
+                            <td
+                              key={dIdx}
+                              className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-400"
+                            >
+                              -
+                            </td>
+                          ))}
+                          <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
+                            {isAdmin ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => onEditSchool(m.jenjang, m.npsn)}
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-md transition-colors"
+                                >
+                                  <Plus className="w-3.5 h-3.5" />
+                                  Input Data
+                                </button>
+                                {onChatSchool && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      onChatSchool({
+                                        npsn: m.npsn,
+                                        namaSekolah: m.namaSekolah,
+                                        jenjang: m.jenjang,
+                                        kabupatenKota: m.kabupatenKota,
+                                      })
+                                    }
+                                    title={`Chat dengan ${m.namaSekolah}`}
+                                    className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md transition-colors"
+                                  >
+                                    <MessageSquare className="w-3.5 h-3.5" />
+                                    Chat
+                                  </button>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-400">-</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300 sticky bottom-0">
+                      <td colSpan={5} className="py-2.5 px-2.5 text-[#1F4E78]">
+                        TOTAL ({formatNumber(filteredSudah.length)} Sudah Input ·{' '}
+                        {formatNumber(filteredBelum.length)} Belum Input)
+                      </td>
+                      {isRuangMode ? (
+                        <>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                            {formatNumber(visibleTotals.ruang)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-800">
+                            {formatNumber(visibleTotals.baik)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
+                            {formatNumber(visibleTotals.rusakRingan)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-orange-800">
+                            {formatNumber(visibleTotals.rusakSedang)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-700">
+                            {formatNumber(visibleTotals.rusakBerat)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-900">
+                            {formatNumber(visibleTotals.rusak)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
+                            {formatNumber(visibleTotals.usulanKurang)}
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                            {formatNumber(visibleTotals.totalSiswa)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700">
+                            {formatNumber(visibleTotals.mampuTidak)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-pink-800">
+                            {formatNumber(visibleTotals.mampuKip)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-violet-800">
+                            {formatNumber(visibleTotals.mampuPip)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-800">
+                            {formatNumber(visibleTotals.totalMampu)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                            {formatNumber(visibleTotals.kip)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                            {formatNumber(visibleTotals.pip)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
+                            {formatNumber(visibleTotals.belum)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                            {formatNumber(visibleTotals.totalKm)}
+                          </td>
+                        </>
+                      )}
+                      <td className="py-2.5 px-2.5" />
+                    </tr>
+                  </>
+                )}
+              </tbody>
+            </table>
+          ) : statusTab === 'sudah' ? (
+            <table className="w-full text-left border-collapse text-[11px] sm:text-xs">
+              <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
+                <tr>
+                  <th className="py-2.5 px-2.5 font-semibold w-10 text-center">No</th>
+                  <th
+                    onClick={() => toggleSort('npsn')}
+                    className="py-2.5 px-2.5 font-semibold whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    NPSN {renderSortIcon('npsn')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('namaSekolah')}
+                    className="py-2.5 px-2.5 font-semibold min-w-[190px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Data Sekolah {renderSortIcon('namaSekolah')}
+                  </th>
+                  <th
+                    onClick={() => toggleSort('jenjang')}
+                    className="py-2.5 px-2 font-semibold whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                  >
+                    Satuan Pendidikan {renderSortIcon('jenjang')}
+                  </th>
+                  {isRuangMode ? (
+                    <>
+                      <th
+                        onClick={() => toggleSort('ruang')}
+                        className="py-2.5 px-2 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Total Ruang {renderSortIcon('ruang')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('baik')}
+                        className="py-2.5 px-2 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Baik {renderSortIcon('baik')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('rusakRingan')}
+                        className="py-2.5 px-2 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Rusak Ringan {renderSortIcon('rusakRingan')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('rusakSedang')}
+                        className="py-2.5 px-2 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Rusak Sedang {renderSortIcon('rusakSedang')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('rusakBerat')}
+                        className="py-2.5 px-2 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Rusak Berat {renderSortIcon('rusakBerat')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('rusak')}
+                        className="py-2.5 px-2 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Total Rusak {renderSortIcon('rusak')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('usulanKurang')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Usulan Kekurangan {renderSortIcon('usulanKurang')}
+                      </th>
+                    </>
+                  ) : (
+                    <>
+                      <th
+                        onClick={() => toggleSort('siswa')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Total Siswa {renderSortIcon('siswa')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('mampuTidak')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[98px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Siswa Mampu Non KIP/PIP {renderSortIcon('mampuTidak')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('mampuKip')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[86px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Siswa Mampu KIP {renderSortIcon('mampuKip')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('mampuPip')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[86px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Siswa Mampu PIP {renderSortIcon('mampuPip')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('totalMampu')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[90px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Total Siswa Mampu {renderSortIcon('totalMampu')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('kip')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[88px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Kurang Mampu KIP {renderSortIcon('kip')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('pip')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[88px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Kurang Mampu PIP {renderSortIcon('pip')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('belum')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[102px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Kurang Mampu Belum KIP/PIP {renderSortIcon('belum')}
+                      </th>
+                      <th
+                        onClick={() => toggleSort('km')}
+                        className="py-2.5 px-2 font-semibold text-right leading-tight max-w-[92px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
+                      >
+                        Total Kurang Mampu {renderSortIcon('km')}
+                      </th>
+                    </>
+                  )}
+                  <th className="py-2.5 px-2.5 font-semibold text-right whitespace-nowrap">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {filteredSudah.length === 0 ? (
+                  <tr>
+                    <td
+                      colSpan={isRuangMode ? 12 : 14}
+                      className="py-10 text-center text-slate-500"
+                    >
+                      Belum ada sekolah yang mengirim data pada filter wilayah ini.
+                    </td>
+                  </tr>
+                ) : (
+                  <>
+                    {filteredSudah.map(({ rec, stats: st }, idx) => {
+                      const sb = getStudentBreakdown(st);
+                      return (
+                        <tr key={rec.npsn} className="hover:bg-sky-50/50 transition-colors">
+                          <td className="py-2.5 px-2.5 text-center font-mono tabular-nums text-slate-500">
+                            {idx + 1}
+                          </td>
+                          <td className="py-2.5 px-2.5 font-mono tabular-nums font-semibold text-[#1F4E78] whitespace-nowrap">
                             {rec.npsn}
                           </td>
-                          <td className="py-2.5 px-3">
+                          <td className="py-2.5 px-2.5">
                             <div className="font-semibold text-slate-900">
                               {rec.identitas.namaSekolah}
                             </div>
@@ -646,30 +1420,65 @@ export function KabupatenSchoolsModal({
                               {rec.identitas.namaKepalaSekolah || '-'}
                             </div>
                           </td>
-                          <td className="py-2.5 px-3 font-semibold text-slate-700 whitespace-nowrap">
+                          <td className="py-2.5 px-2 font-semibold text-slate-700 whitespace-nowrap">
                             {rec.identitas.jenjang}
                           </td>
-                          <td className="py-2.5 px-3 whitespace-nowrap">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              Sudah Mengirim
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900">
-                            {formatNumber(st.rekapSiswa.totalSiswa)}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-amber-700">
-                            {formatNumber(st.rekapSiswa.totalKurangMampu)}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900">
-                            {formatNumber(st.totalRuang)}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums text-red-700">
-                            {formatNumber(st.ruangRusakTotal)}
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-[#1F4E78]">
-                            {formatNumber(st.totalUsulanKurang)}
-                          </td>
-                          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                          {isRuangMode ? (
+                            <>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                {formatNumber(st.totalRuang)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700">
+                                {formatNumber(st.ruangBaik)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-700">
+                                {formatNumber(st.ruangRusakRingan)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-orange-700">
+                                {formatNumber(st.ruangRusakSedang)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-700">
+                                {formatNumber(st.ruangRusakBerat)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-red-800">
+                                {formatNumber(st.ruangRusakTotal)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-amber-700">
+                                {formatNumber(st.totalUsulanKurang)}
+                              </td>
+                            </>
+                          ) : (
+                            <>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                {formatNumber(sb.totalSiswa)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600">
+                                {formatNumber(sb.mampuTidak)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-pink-700">
+                                {formatNumber(sb.mampuKip)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-violet-700">
+                                {formatNumber(sb.mampuPip)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-emerald-700">
+                                {formatNumber(sb.totalMampu)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-700">
+                                {formatNumber(sb.kip)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0D6EFD]">
+                                {formatNumber(sb.pip)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-amber-700">
+                                {formatNumber(sb.belum)}
+                              </td>
+                              <td className="py-2.5 px-2 text-right font-mono tabular-nums font-semibold text-slate-900">
+                                {formatNumber(sb.totalKm)}
+                              </td>
+                            </>
+                          )}
+                          <td className="py-2.5 px-2.5 text-right whitespace-nowrap">
                             <div className="inline-flex items-center gap-1.5">
                               <button
                                 type="button"
@@ -726,240 +1535,69 @@ export function KabupatenSchoolsModal({
                           </td>
                         </tr>
                       );
-                    }
-
-                    const m = item.master;
-                    return (
-                      <tr key={`belum-${m.npsn}`} className="hover:bg-amber-50/40 transition-colors">
-                        <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-500">
-                          {idx + 1}
-                        </td>
-                        <td className="py-2.5 px-3 font-mono tabular-nums font-semibold text-[#1F4E78] whitespace-nowrap">
-                          {m.npsn}
-                        </td>
-                        <td className="py-2.5 px-3">
-                          <div className="font-semibold text-slate-900">{m.namaSekolah}</div>
-                          <div className="text-[11px] text-slate-500">{m.statusSekolah}</div>
-                        </td>
-                        <td className="py-2.5 px-3 font-semibold text-slate-700 whitespace-nowrap">
-                          {m.jenjang}
-                        </td>
-                        <td className="py-2.5 px-3 whitespace-nowrap">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                            Belum Mengirim
-                          </span>
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-400">
-                          -
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-400">
-                          -
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-400">
-                          -
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-400">
-                          -
-                        </td>
-                        <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-400">
-                          -
-                        </td>
-                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                          {isAdmin ? (
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => onEditSchool(m.jenjang, m.npsn)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-md transition-colors"
-                              >
-                                <Plus className="w-3.5 h-3.5" />
-                                Input Data
-                              </button>
-                              {onChatSchool && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onChatSchool({
-                                      npsn: m.npsn,
-                                      namaSekolah: m.namaSekolah,
-                                      jenjang: m.jenjang,
-                                      kabupatenKota: m.kabupatenKota,
-                                    })
-                                  }
-                                  title={`Chat dengan ${m.namaSekolah}`}
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md transition-colors"
-                                >
-                                  <MessageSquare className="w-3.5 h-3.5" />
-                                  Chat
-                                </button>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-[11px] text-slate-400">-</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          ) : statusTab === 'sudah' ? (
-            <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-[#1F4E78] text-white sticky top-0 z-10">
-                <tr>
-                  <th className="py-2.5 px-3 font-semibold w-10 text-center">No</th>
-                  <th
-                    onClick={() => toggleSort('npsn')}
-                    className="py-2.5 px-3 font-semibold whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    NPSN {renderSortIcon('npsn')}
-                  </th>
-                  <th
-                    onClick={() => toggleSort('namaSekolah')}
-                    className="py-2.5 px-3 font-semibold min-w-[200px] cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    Nama Sekolah {renderSortIcon('namaSekolah')}
-                  </th>
-                  <th
-                    onClick={() => toggleSort('jenjang')}
-                    className="py-2.5 px-3 font-semibold whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    Satuan Pendidikan {renderSortIcon('jenjang')}
-                  </th>
-                  <th
-                    onClick={() => toggleSort('siswa')}
-                    className="py-2.5 px-3 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    Siswa {renderSortIcon('siswa')}
-                  </th>
-                  <th
-                    onClick={() => toggleSort('km')}
-                    className="py-2.5 px-3 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    KM {renderSortIcon('km')}
-                  </th>
-                  <th
-                    onClick={() => toggleSort('ruang')}
-                    className="py-2.5 px-3 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    Ruang {renderSortIcon('ruang')}
-                  </th>
-                  <th
-                    onClick={() => toggleSort('rusak')}
-                    className="py-2.5 px-3 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    Rusak {renderSortIcon('rusak')}
-                  </th>
-                  <th
-                    onClick={() => toggleSort('usulanKurang')}
-                    className="py-2.5 px-3 font-semibold text-right whitespace-nowrap cursor-pointer select-none hover:bg-[#173B5B] transition-colors"
-                  >
-                    Usulan Kurang {renderSortIcon('usulanKurang')}
-                  </th>
-                  <th className="py-2.5 px-3 font-semibold text-right whitespace-nowrap">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 bg-white">
-                {filteredSudah.length === 0 ? (
-                  <tr>
-                    <td colSpan={10} className="py-10 text-center text-slate-500">
-                      Belum ada sekolah yang mengirim data pada filter wilayah ini.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredSudah.map(({ rec, stats: st }, idx) => (
-                    <tr key={rec.npsn} className="hover:bg-sky-50/50 transition-colors">
-                      <td className="py-2.5 px-3 text-center font-mono tabular-nums text-slate-500">
-                        {idx + 1}
+                    })}
+                    <tr className="bg-slate-100 font-bold text-slate-900 border-t-2 border-slate-300 sticky bottom-0">
+                      <td colSpan={4} className="py-2.5 px-2.5 text-[#1F4E78]">
+                        TOTAL ({formatNumber(filteredSudah.length)} Sekolah Sudah Input)
                       </td>
-                      <td className="py-2.5 px-3 font-mono tabular-nums font-semibold text-[#1F4E78] whitespace-nowrap">
-                        {rec.npsn}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <div className="font-semibold text-slate-900">
-                          {rec.identitas.namaSekolah}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {rec.identitas.statusSekolah} · Kepsek:{' '}
-                          {rec.identitas.namaKepalaSekolah || '-'}
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-3 font-semibold text-slate-700 whitespace-nowrap">
-                        {rec.identitas.jenjang}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900">
-                        {formatNumber(st.rekapSiswa.totalSiswa)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-amber-700">
-                        {formatNumber(st.rekapSiswa.totalKurangMampu)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-slate-900">
-                        {formatNumber(st.totalRuang)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums text-red-700">
-                        {formatNumber(st.ruangRusakTotal)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-[#1F4E78]">
-                        {formatNumber(st.totalUsulanKurang)}
-                      </td>
-                      <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => onOpenDetail(rec)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-[#1F4E78] bg-sky-50 border border-sky-200 hover:bg-sky-100 rounded-md transition-colors"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            Detail
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onEditSchool(rec.identitas.jenjang, rec.npsn)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-white bg-[#0D6EFD] hover:bg-[#0B5ED7] rounded-md transition-colors"
-                          >
-                            <Pencil className="w-3.5 h-3.5" />
-                            Edit
-                          </button>
-                          {isAdmin && onChatSchool && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onChatSchool({
-                                  npsn: rec.npsn,
-                                  namaSekolah: rec.identitas.namaSekolah,
-                                  jenjang: rec.identitas.jenjang,
-                                  kabupatenKota: rec.identitas.kabupatenKota,
-                                })
-                              }
-                              title={`Chat dengan ${rec.identitas.namaSekolah}`}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md transition-colors"
-                            >
-                              <MessageSquare className="w-3.5 h-3.5" />
-                              Chat
-                            </button>
-                          )}
-                          {isAdmin && onDeleteSchool && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteTarget({
-                                  npsn: rec.npsn,
-                                  namaSekolah: rec.identitas.namaSekolah,
-                                  jenjang: rec.identitas.jenjang,
-                                })
-                              }
-                              title={`Hapus data laporan ${rec.identitas.namaSekolah}`}
-                              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-semibold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-md transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              Hapus
-                            </button>
-                          )}
-                        </div>
-                      </td>
+                      {isRuangMode ? (
+                        <>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                            {formatNumber(visibleTotals.ruang)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-800">
+                            {formatNumber(visibleTotals.baik)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
+                            {formatNumber(visibleTotals.rusakRingan)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-orange-800">
+                            {formatNumber(visibleTotals.rusakSedang)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-700">
+                            {formatNumber(visibleTotals.rusakBerat)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-red-900">
+                            {formatNumber(visibleTotals.rusak)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
+                            {formatNumber(visibleTotals.usulanKurang)}
+                          </td>
+                        </>
+                      ) : (
+                        <>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                            {formatNumber(visibleTotals.totalSiswa)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700">
+                            {formatNumber(visibleTotals.mampuTidak)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-pink-800">
+                            {formatNumber(visibleTotals.mampuKip)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-violet-800">
+                            {formatNumber(visibleTotals.mampuPip)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-emerald-800">
+                            {formatNumber(visibleTotals.totalMampu)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                            {formatNumber(visibleTotals.kip)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                            {formatNumber(visibleTotals.pip)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums text-amber-800">
+                            {formatNumber(visibleTotals.belum)}
+                          </td>
+                          <td className="py-2.5 px-2 text-right font-mono tabular-nums">
+                            {formatNumber(visibleTotals.totalKm)}
+                          </td>
+                        </>
+                      )}
+                      <td className="py-2.5 px-2.5" />
                     </tr>
-                  ))
+                  </>
                 )}
               </tbody>
             </table>
