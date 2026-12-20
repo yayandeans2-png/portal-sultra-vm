@@ -764,7 +764,34 @@ export function SchoolDetailModal({
                   <dt className="text-slate-500">Alamat Lengkap</dt>
                   <dd className="col-span-2 text-slate-800">{id.alamatLengkap || '-'}</dd>
                   <dt className="text-slate-500">Koordinat</dt>
-                  <dd className="col-span-2 font-mono text-slate-800">{id.koordinat || '-'}</dd>
+                  <dd className="col-span-2 font-mono text-slate-800">
+                    {(() => {
+                      const coordClean = (id.koordinat || '').trim();
+                      if (!coordClean || coordClean === '-') return '-';
+                      const pairMatch = coordClean.match(
+                        /(-?\d+(?:[.,]\d+)?)\s*[,;\s]+\s*(-?\d+(?:[.,]\d+)?)/
+                      );
+                      const mapsQuery = pairMatch
+                        ? `${pairMatch[1].replace(',', '.')},${pairMatch[2].replace(',', '.')}`
+                        : coordClean;
+                      const isLinkable =
+                        Boolean(pairMatch) ||
+                        /°|lintang|bujur|lat|long/i.test(coordClean);
+                      if (!isLinkable) return coordClean;
+                      return (
+                        <a
+                          href={`https://www.google.com/maps?q=${encodeURIComponent(mapsQuery)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[#0D6EFD] hover:underline break-all"
+                          title="Buka lokasi di Google Maps"
+                        >
+                          <span>{coordClean}</span>
+                          <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        </a>
+                      );
+                    })()}
+                  </dd>
                   <dt className="text-slate-500">Operator Sekolah</dt>
                   <dd className="col-span-2 text-slate-800">{displayNamaOperator || '-'}</dd>
                   <dt className="text-slate-500">No. WA Operator</dt>
