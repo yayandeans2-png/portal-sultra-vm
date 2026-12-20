@@ -1515,7 +1515,7 @@ export function FormOperatorPage({
                   <button
                     type="button"
                     onClick={() => downloadIdentitasExcelTemplate(identitas)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1F4E78] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 shadow-sm ring-1 ring-amber-700/20 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" />
                     Unduh Template Excel
@@ -2025,7 +2025,7 @@ export function FormOperatorPage({
                     <button
                       type="button"
                       onClick={() => downloadStudentExcelTemplate(identitas.jenjang)}
-                      className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1F4E78] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 shadow-sm ring-1 ring-amber-700/20 rounded-lg transition-colors whitespace-nowrap"
                     >
                       <Download className="w-3.5 h-3.5" />
                       Unduh Template Excel Siswa
@@ -2592,7 +2592,7 @@ export function FormOperatorPage({
                   <button
                     type="button"
                     onClick={() => downloadGedungExcelTemplate(identitas.jenjang)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1F4E78] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 shadow-sm ring-1 ring-amber-700/20 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" />
                     Unduh Template Excel
@@ -2787,7 +2787,7 @@ export function FormOperatorPage({
                   <button
                     type="button"
                     onClick={() => downloadPeralatanExcelTemplate(identitas.jenjang)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1F4E78] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 shadow-sm ring-1 ring-amber-700/20 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" />
                     Unduh Template Excel
@@ -3029,7 +3029,7 @@ export function FormOperatorPage({
                   <button
                     type="button"
                     onClick={() => downloadUsulanExcelTemplate(identitas.jenjang)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1F4E78] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 shadow-sm ring-1 ring-amber-700/20 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" />
                     Unduh Template Excel
@@ -3306,7 +3306,7 @@ export function FormOperatorPage({
                   <button
                     type="button"
                     onClick={() => downloadEkskulExcelTemplate(identitas.jenjang)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-[#1F4E78] bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 shadow-sm ring-1 ring-amber-700/20 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" />
                     Unduh Template Excel

@@ -378,7 +378,7 @@ export function MasterPatokanModal({
             <button
               type="button"
               onClick={() => downloadMasterPatokanTemplate()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#1F4E78] bg-white border border-slate-300 hover:bg-slate-100 rounded-lg whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-amber-600 hover:bg-amber-700 shadow-sm ring-1 ring-amber-700/20 rounded-lg transition-colors whitespace-nowrap"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
               Unduh Template (.xlsx)
