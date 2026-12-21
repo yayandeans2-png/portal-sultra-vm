@@ -49,6 +49,15 @@ const DEFAULT_MAINTENANCE = {
   updatedAt: '',
 };
 
+const DEFAULT_DATA_PULL_MODE = {
+  enabled: false,
+  title: 'Mode Penarikan Data Sedang Berlangsung',
+  message:
+    'Pengisian dan pembaruan data oleh operator sekolah sedang ditutup sementara karena Dinas Pendidikan dan Kebudayaan Provinsi Sulawesi Tenggara sedang melakukan penarikan dan rekapitulasi data. Seluruh data yang sudah tersimpan tetap aman.',
+  estimatedUntil: '',
+  updatedAt: '',
+};
+
 const DEFAULT_ANNOUNCEMENT_MESSAGE =
   'Yth. Bapak/Ibu Operator Satuan Pendidikan, mohon maaf atas ketidaknyamanannya. Sehubungan dengan proses migrasi server demi peningkatan stabilitas sistem, terdapat beberapa tab data yang mungkin mengalami ketidaksinkronan. Mohon kesediaannya untuk memeriksa kembali seluruh hasil inputan di setiap tab (Identitas, Data Siswa, Gedung & Ruang, Peralatan, Usulan Kebutuhan, dan Ekstrakurikuler), melengkapi apabila ada data yang belum sesuai, lalu klik Simpan Data. Terima kasih atas perhatian dan kerja samanya.';
 
@@ -541,6 +550,13 @@ const masterSchoolsCache = createTtlCache<{
   isCustom: boolean;
 }>(900_000);
 const maintenanceCache = createTtlCache<{
+  enabled: boolean;
+  title: string;
+  message: string;
+  estimatedUntil: string;
+  updatedAt: string;
+}>(180_000);
+const dataPullModeCache = createTtlCache<{
   enabled: boolean;
   title: string;
   message: string;
@@ -1503,13 +1519,24 @@ portalApiRouter.put('/schools/:npsn', async (req: Request, res: Response) => {
     }
 
     const saved = await withTransaction(async (client) => {
-      // Cek mode maintenance untuk operator non-admin
+      // Cek mode maintenance & mode penarikan data untuk operator non-admin
       if (!authCtx.isAdmin) {
-        const maintRes = await client.query(
-          "SELECT value FROM portal_settings WHERE key = 'maintenance'"
+        const lockRes = await client.query<{ key: string; value: { enabled?: boolean } | null }>(
+          "SELECT key, value FROM portal_settings WHERE key IN ('maintenance', 'data_pull_mode')"
         );
-        const maintVal = maintRes.rows[0]?.value as { enabled?: boolean } | undefined;
-        if (maintVal?.enabled) {
+        const lockMap = new Map<string, boolean>();
+        for (const r of lockRes.rows) {
+          lockMap.set(String(r.key), Boolean(r.value?.enabled));
+        }
+        if (lockMap.get('data_pull_mode')) {
+          throw Object.assign(
+            new Error(
+              'Portal sedang dalam Mode Penarikan Data oleh Dinas Pendidikan. Pengisian dan pembaruan data operator ditutup sementara.'
+            ),
+            { statusCode: 423 }
+          );
+        }
+        if (lockMap.get('maintenance')) {
           throw Object.assign(
             new Error('Sistem sedang dalam mode pemeliharaan. Penyimpanan data operator ditutup sementara.'),
             { statusCode: 423 }
@@ -2669,6 +2696,83 @@ portalApiRouter.put('/settings/maintenance', async (req: Request, res: Response)
     res.json({ ok: true, config: savedConfig });
   } catch (err) {
     handleApiError(res, err, 'Gagal menyimpan pengaturan Mode Maintenance.');
+  }
+});
+
+// =============================================================================
+// DATA PULL MODE CONFIG (MODE PENARIKAN DATA — TUTUP INPUT OPERATOR)
+// =============================================================================
+
+portalApiRouter.get('/settings/data-pull-mode', async (_req: Request, res: Response) => {
+  try {
+    if (!isDatabaseConfigured()) {
+      res.json({ ok: true, config: DEFAULT_DATA_PULL_MODE });
+      return;
+    }
+    const config = await dataPullModeCache.get(
+      async () => {
+        const pool = await ensureDatabaseSchema();
+        const result = await pool.query(
+          "SELECT value, updated_at FROM portal_settings WHERE key = 'data_pull_mode'"
+        );
+        if (result.rows.length === 0) {
+          return DEFAULT_DATA_PULL_MODE;
+        }
+        const v = (result.rows[0].value || {}) as Partial<typeof DEFAULT_DATA_PULL_MODE>;
+        const updatedAt =
+          result.rows[0].updated_at instanceof Date
+            ? result.rows[0].updated_at.toISOString()
+            : String(v.updatedAt || '');
+        return {
+          enabled: Boolean(v.enabled),
+          title: clampStr(v.title, 120, DEFAULT_DATA_PULL_MODE.title),
+          message: clampStr(v.message, 600, DEFAULT_DATA_PULL_MODE.message),
+          estimatedUntil: clampStr(v.estimatedUntil, 120),
+          updatedAt,
+        };
+      },
+      { fallbackOnTransientError: DEFAULT_DATA_PULL_MODE }
+    );
+    res.json({ ok: true, config });
+  } catch (err) {
+    handleApiError(res, err, 'Gagal memuat pengaturan Mode Penarikan Data.');
+  }
+});
+
+portalApiRouter.put('/settings/data-pull-mode', async (req: Request, res: Response) => {
+  try {
+    const authCtx = await resolveRequestAuth(req);
+    if (!authCtx.isAdmin) {
+      res.status(403).json({
+        ok: false,
+        error:
+          'Silakan masuk sebagai Admin Penuh terlebih dahulu untuk mengubah status Mode Penarikan Data.',
+      });
+      return;
+    }
+
+    const title = clampStr(req.body?.title, 120, DEFAULT_DATA_PULL_MODE.title);
+    const message = clampStr(req.body?.message, 600, DEFAULT_DATA_PULL_MODE.message);
+    const estimatedUntil = clampStr(req.body?.estimatedUntil, 120);
+    const enabled = Boolean(req.body?.enabled);
+
+    const payload = { enabled, title, message, estimatedUntil };
+    const pool = await ensureDatabaseSchema();
+    await pool.query(
+      `INSERT INTO portal_settings (key, value, updated_by, updated_at)
+       VALUES ('data_pull_mode', $1::jsonb, $2, NOW())
+       ON CONFLICT (key) DO UPDATE SET
+         value = EXCLUDED.value,
+         updated_by = EXCLUDED.updated_by,
+         updated_at = NOW()`,
+      [JSON.stringify(payload), authCtx.actorId]
+    );
+
+    const savedConfig = { ...payload, updatedAt: new Date().toISOString() };
+    dataPullModeCache.set(savedConfig);
+    res.json({ ok: true, config: savedConfig });
+  } catch (err) {
+    handleApiError(res, err, 'Gagal menyimpan pengaturan Mode Penarikan Data.');
   }
 });
 

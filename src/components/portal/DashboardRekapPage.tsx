@@ -43,7 +43,9 @@ import {
   AdminAuthStatus,
   AnnouncementConfig,
   AnnouncementItem,
+  DataPullModeConfig,
   DEFAULT_ANNOUNCEMENT_CONFIG,
+  DEFAULT_DATA_PULL_MODE_CONFIG,
   DEFAULT_MAINTENANCE_CONFIG,
   exportRowsToCsv,
   exportRowsToExcel,
@@ -62,6 +64,7 @@ import {
   normalizeAnnouncementConfig,
   OperatorPresenceRecord,
   saveAnnouncementConfig,
+  saveDataPullModeConfig,
   saveMaintenanceConfig,
   setupInitialAdminCredentials,
   syncAllStudentRecaps,
@@ -102,6 +105,9 @@ interface DashboardRekapPageProps {
   activeOperatorNpsn?: string | null;
   authUser: User | null;
   maintenance: MaintenanceConfig;
+  onMaintenanceUpdated?: (config: MaintenanceConfig) => void;
+  dataPullMode: DataPullModeConfig;
+  onDataPullModeUpdated?: (config: DataPullModeConfig) => void;
   announcement: AnnouncementConfig;
   onAnnouncementUpdated: (config: AnnouncementConfig) => void;
   onlineOperators: OperatorPresenceRecord[];
@@ -136,6 +142,9 @@ export function DashboardRekapPage({
   activeOperatorNpsn = null,
   authUser,
   maintenance,
+  onMaintenanceUpdated,
+  dataPullMode,
+  onDataPullModeUpdated,
   announcement,
   onAnnouncementUpdated,
   onlineOperators,
@@ -172,6 +181,19 @@ export function DashboardRekapPage({
   const [maintDraftEstimate, setMaintDraftEstimate] = useState('');
   const [maintSaving, setMaintSaving] = useState(false);
   const [maintError, setMaintError] = useState<string | null>(null);
+  const [dataPullModalOpen, setDataPullModalOpen] = useState(false);
+  const [dataPullDraftEnabled, setDataPullDraftEnabled] = useState(false);
+  const [dataPullDraftTitle, setDataPullDraftTitle] = useState(DEFAULT_DATA_PULL_MODE_CONFIG.title);
+  const [dataPullDraftMessage, setDataPullDraftMessage] = useState(
+    DEFAULT_DATA_PULL_MODE_CONFIG.message
+  );
+  const [dataPullDraftEstimate, setDataPullDraftEstimate] = useState('');
+  const [dataPullSaving, setDataPullSaving] = useState(false);
+  const [dataPullError, setDataPullError] = useState<string | null>(null);
+  const isOperatorInputLocked = !isAdmin && (maintenance.enabled || dataPullMode.enabled);
+  const operatorLockTitle = dataPullMode.enabled
+    ? 'Pengisian dan edit data ditutup sementara selama Mode Penarikan Data'
+    : 'Input dan edit ditutup sementara selama Mode Maintenance';
   const [announcementModalOpen, setAnnouncementModalOpen] = useState(false);
   const [annDraftEnabled, setAnnDraftEnabled] = useState(DEFAULT_ANNOUNCEMENT_CONFIG.enabled);
   const [annDraftItems, setAnnDraftItems] = useState<AnnouncementItem[]>(() =>
@@ -2414,6 +2436,9 @@ export function DashboardRekapPage({
         setMaintError(res.error || 'Gagal menyimpan pengaturan Mode Maintenance.');
         return;
       }
+      if (res.config) {
+        onMaintenanceUpdated?.(res.config);
+      }
       setMaintenanceModalOpen(false);
       setBannerMsg(
         maintDraftEnabled
@@ -2428,6 +2453,59 @@ export function DashboardRekapPage({
       );
     } finally {
       setMaintSaving(false);
+    }
+  };
+
+  const openDataPullModal = () => {
+    setDataPullDraftEnabled(dataPullMode.enabled);
+    setDataPullDraftTitle(dataPullMode.title || DEFAULT_DATA_PULL_MODE_CONFIG.title);
+    setDataPullDraftMessage(dataPullMode.message || DEFAULT_DATA_PULL_MODE_CONFIG.message);
+    setDataPullDraftEstimate(dataPullMode.estimatedUntil || '');
+    setDataPullError(null);
+    setDataPullModalOpen(true);
+  };
+
+  const handleSaveDataPullMode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setDataPullError(null);
+    setDataPullSaving(true);
+    try {
+      if (!hasFullServerAdminAuth) {
+        const signed = await onSignInGoogle();
+        if (!isVerifiedAdminGoogleUser(signed)) {
+          setDataPullError(
+            `Silakan masuk dengan Sandi Admin Penuh atau akun Google Admin (${BOOTSTRAPPED_ADMIN_EMAIL}) untuk menyimpan pengaturan Mode Penarikan Data.`
+          );
+          return;
+        }
+      }
+      const res = await saveDataPullModeConfig({
+        enabled: dataPullDraftEnabled,
+        title: dataPullDraftTitle,
+        message: dataPullDraftMessage,
+        estimatedUntil: dataPullDraftEstimate,
+      });
+      if (!res.ok) {
+        setDataPullError(res.error || 'Gagal menyimpan pengaturan Mode Penarikan Data.');
+        return;
+      }
+      if (res.config) {
+        onDataPullModeUpdated?.(res.config);
+      }
+      setDataPullModalOpen(false);
+      setBannerMsg(
+        dataPullDraftEnabled
+          ? 'Mode Penarikan Data DIAKTIFKAN. Operator sekolah tidak dapat lagi mengisi atau mengubah data hingga Anda menonaktifkannya.'
+          : 'Mode Penarikan Data DINONAKTIFKAN. Operator sekolah kini dapat kembali mengisi dan memperbarui data.'
+      );
+    } catch (err) {
+      setDataPullError(
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kendala saat menyimpan pengaturan Mode Penarikan Data.'
+      );
+    } finally {
+      setDataPullSaving(false);
     }
   };
 
@@ -2637,6 +2715,47 @@ export function DashboardRekapPage({
         </div>
       )}
 
+      {/* Banner Mode Penarikan Data Aktif */}
+      {dataPullMode.enabled && (
+        <div className="p-4 rounded-xl border bg-indigo-50 border-indigo-300 text-indigo-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-lg bg-indigo-500/15 border border-indigo-300 flex items-center justify-center shrink-0 mt-0.5">
+              <Database className="w-4 h-4 text-indigo-800" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-bold text-sm text-indigo-950">
+                  {isAdmin
+                    ? 'Mode Penarikan Data Sedang AKTIF (Pengisian Operator Ditutup)'
+                    : dataPullMode.title}
+                </p>
+                {dataPullMode.estimatedUntil && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-900 bg-white/80 border border-indigo-200 px-2 py-0.5 rounded-md">
+                    <Clock className="w-3 h-3" />
+                    {dataPullMode.estimatedUntil}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-indigo-900 mt-1 leading-relaxed">
+                {isAdmin
+                  ? 'Operator sekolah saat ini tidak dapat mengisi atau mengubah data sehingga data aman ditarik dan direkap. Akun Admin Dinas tetap memiliki akses penuh.'
+                  : dataPullMode.message}
+              </p>
+            </div>
+          </div>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={openDataPullModal}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-indigo-700 hover:bg-indigo-800 rounded-lg shadow-xs transition-colors whitespace-nowrap shrink-0"
+            >
+              <Database className="w-3.5 h-3.5" />
+              Atur / Nonaktifkan
+            </button>
+          )}
+        </div>
+      )}
+
       {/* A. HEADER & MODE ADMIN */}
       <div className="bg-white border border-slate-200 rounded-xl shadow-xs p-5 space-y-4">
         {/* Baris 1: Judul Utama + Aksi Cepat */}
@@ -2722,15 +2841,21 @@ export function DashboardRekapPage({
             </button>
 
             {!isPresentationMode &&
-              (!isAdmin && maintenance.enabled ? (
+              (isOperatorInputLocked ? (
                 <button
                   type="button"
                   disabled
-                  title="Penginputan operator sedang ditutup sementara (Mode Maintenance)"
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold text-amber-900 bg-amber-100 border border-amber-300 rounded-xl cursor-not-allowed whitespace-nowrap"
+                  title={operatorLockTitle}
+                  className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold rounded-xl cursor-not-allowed whitespace-nowrap border ${
+                    dataPullMode.enabled
+                      ? 'text-indigo-900 bg-indigo-100 border-indigo-300'
+                      : 'text-amber-900 bg-amber-100 border-amber-300'
+                  }`}
                 >
                   <Lock className="w-4 h-4 shrink-0" />
-                  Input Ditutup (Maintenance)
+                  {dataPullMode.enabled
+                    ? 'Input Ditutup (Penarikan Data)'
+                    : 'Input Ditutup (Maintenance)'}
                 </button>
               ) : (
                 <button
@@ -2919,6 +3044,21 @@ export function DashboardRekapPage({
                 {activeAnnouncementCount > 0
                   ? `Pengumuman: AKTIF (${activeAnnouncementCount})`
                   : 'Pengumuman: Nonaktif'}
+              </button>
+
+              <button
+                type="button"
+                onClick={openDataPullModal}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+                  dataPullMode.enabled
+                    ? 'text-white bg-indigo-700 border-indigo-800 hover:bg-indigo-800 shadow-xs'
+                    : 'text-indigo-900 bg-indigo-50 border-indigo-200 hover:bg-indigo-100'
+                }`}
+              >
+                <Database className="w-3.5 h-3.5" />
+                {dataPullMode.enabled
+                  ? 'Mode Penarikan Data: AKTIF'
+                  : 'Mode Penarikan Data: Nonaktif'}
               </button>
 
               <button
@@ -4673,10 +4813,14 @@ export function DashboardRekapPage({
                                 Detail
                               </button>
                               {!isPresentationMode &&
-                                (!isAdmin && maintenance.enabled ? (
+                                (isOperatorInputLocked ? (
                                   <span
-                                    title="Input dan edit ditutup sementara selama Mode Maintenance"
-                                    className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md cursor-not-allowed"
+                                    title={operatorLockTitle}
+                                    className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md cursor-not-allowed border ${
+                                      dataPullMode.enabled
+                                        ? 'text-indigo-800 bg-indigo-50 border-indigo-200'
+                                        : 'text-amber-800 bg-amber-50 border-amber-200'
+                                    }`}
                                   >
                                     <Lock className="w-3 h-3" />
                                     Terkunci
@@ -5078,10 +5222,14 @@ export function DashboardRekapPage({
                               Detail
                             </button>
                             {!isPresentationMode &&
-                              (!isAdmin && maintenance.enabled ? (
+                              (isOperatorInputLocked ? (
                                 <span
-                                  title="Input dan edit ditutup sementara selama Mode Maintenance"
-                                  className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md cursor-not-allowed"
+                                  title={operatorLockTitle}
+                                  className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md cursor-not-allowed border ${
+                                    dataPullMode.enabled
+                                      ? 'text-indigo-800 bg-indigo-50 border-indigo-200'
+                                      : 'text-amber-800 bg-amber-50 border-amber-200'
+                                  }`}
                                 >
                                   <Lock className="w-3 h-3" />
                                   Terkunci
@@ -5494,10 +5642,14 @@ export function DashboardRekapPage({
                             <Eye className="w-3.5 h-3.5" />
                             Detail
                           </button>
-                        ) : !isAdmin && maintenance.enabled ? (
+                        ) : isOperatorInputLocked ? (
                           <span
-                            title="Input dan edit ditutup sementara selama Mode Maintenance"
-                            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-md cursor-not-allowed"
+                            title={operatorLockTitle}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-md cursor-not-allowed border ${
+                              dataPullMode.enabled
+                                ? 'text-indigo-800 bg-indigo-50 border-indigo-200'
+                                : 'text-amber-800 bg-amber-50 border-amber-200'
+                            }`}
                           >
                             <Lock className="w-3.5 h-3.5" />
                             Terkunci
@@ -6586,7 +6738,7 @@ export function DashboardRekapPage({
         record={activeDetailRecord}
         initialSubTab={detailInitialTab}
         isAdmin={isAdmin}
-        isPresentationMode={isPresentationMode}
+        isPresentationMode={isPresentationMode || isOperatorInputLocked}
         activeOperatorNpsn={activeOperatorNpsn}
         onClose={() => setDetailSchoolNpsn(null)}
         onEditSchool={(jenjang, npsn) => {
@@ -7132,6 +7284,173 @@ export function DashboardRekapPage({
                     ? 'Menyimpan...'
                     : maintDraftEnabled
                       ? 'Aktifkan Mode Maintenance'
+                      : 'Simpan & Buka Akses Operator'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Pengaturan Mode Penarikan Data (Khusus Admin Dinas) */}
+      {isAdmin && dataPullModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => {
+            if (!dataPullSaving) setDataPullModalOpen(false);
+          }}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-xl border border-slate-200 max-w-lg w-full overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#1F4E78] text-white px-5 py-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Database className="w-4 h-4 text-indigo-200 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold truncate">
+                    Pengaturan Mode Penarikan Data
+                  </h3>
+                  <p className="text-[11px] text-blue-100/90 truncate">
+                    Kunci pengisian data operator saat Dinas melakukan penarikan &amp; rekapitulasi
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={dataPullSaving}
+                onClick={() => setDataPullModalOpen(false)}
+                className="text-white/80 hover:text-white disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={(e) => void handleSaveDataPullMode(e)} className="p-5 space-y-4">
+              {dataPullError && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+                  {dataPullError}
+                </div>
+              )}
+
+              {/* Saklar Aktif / Nonaktif */}
+              <div
+                className={`p-4 rounded-xl border transition-colors flex items-center justify-between gap-4 ${
+                  dataPullDraftEnabled
+                    ? 'bg-indigo-50 border-indigo-300'
+                    : 'bg-slate-50 border-slate-200'
+                }`}
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900">
+                    {dataPullDraftEnabled
+                      ? 'Mode Penarikan Data: AKTIF (Operator Tidak Dapat Mengisi)'
+                      : 'Mode Penarikan Data: Nonaktif (Normal)'}
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                    {dataPullDraftEnabled
+                      ? 'Operator sekolah tidak dapat lagi mengisi, mengedit, atau menyimpan data sekolah. Admin Dinas tetap bebas mengakses, export Excel, dan sinkronisasi.'
+                      : 'Seluruh operator sekolah dapat login dan mengisi/memperbarui data secara normal.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={dataPullDraftEnabled}
+                  onClick={() => setDataPullDraftEnabled((v) => !v)}
+                  className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none focus:ring-2 focus:ring-indigo-500/40 ${
+                    dataPullDraftEnabled ? 'bg-indigo-600' : 'bg-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${
+                      dataPullDraftEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Judul Pemberitahuan Penarikan Data
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={dataPullDraftTitle}
+                    onChange={(e) => setDataPullDraftTitle(e.target.value)}
+                    placeholder="Contoh: Mode Penarikan Data Sedang Berlangsung"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-600 outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Pesan untuk Operator Sekolah
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    maxLength={600}
+                    value={dataPullDraftMessage}
+                    onChange={(e) => setDataPullDraftMessage(e.target.value)}
+                    placeholder="Informasi bahwa pengisian data ditutup sementara karena proses penarikan/rekapitulasi data Dinas..."
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-600 outline-none resize-y"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Perkiraan Selesai / Dibuka Kembali{' '}
+                    <span className="font-normal text-slate-400">(opsional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={dataPullDraftEstimate}
+                    onChange={(e) => setDataPullDraftEstimate(e.target.value)}
+                    placeholder="Contoh: Rabu, 23 Desember 2026 pukul 16.00 WITA"
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:ring-2 focus:ring-indigo-500/30 focus:border-indigo-600 outline-none"
+                  />
+                </div>
+              </div>
+
+              {!hasFullServerAdminAuth && (
+                <div className="p-3 rounded-lg bg-sky-50 border border-sky-200 text-[11px] text-[#1F4E78]">
+                  Saat klik <strong>Simpan Pengaturan</strong>, sistem akan memverifikasi sesi Admin
+                  terlebih dahulu agar perubahan tersimpan aman di database cloud.
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={dataPullSaving}
+                  onClick={() => setDataPullModalOpen(false)}
+                  className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg disabled:opacity-60"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={dataPullSaving}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white rounded-lg shadow-xs disabled:opacity-60 transition-colors ${
+                    dataPullDraftEnabled
+                      ? 'bg-indigo-700 hover:bg-indigo-800'
+                      : 'bg-[#1F4E78] hover:bg-[#163A59]'
+                  }`}
+                >
+                  {dataPullSaving ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Database className="w-3.5 h-3.5" />
+                  )}
+                  {dataPullSaving
+                    ? 'Menyimpan...'
+                    : dataPullDraftEnabled
+                      ? 'Aktifkan Mode Penarikan Data'
                       : 'Simpan & Buka Akses Operator'}
                 </button>
               </div>

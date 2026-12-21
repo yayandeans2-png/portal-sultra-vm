@@ -1,16 +1,22 @@
 import {
   BarChart3,
   Clock,
+  Database,
   Lock,
   LogOut,
   MessageSquare,
   ShieldCheck,
   Wrench,
 } from 'lucide-react';
-import { MaintenanceConfig, OperatorSession } from '../../services/portalDataService';
+import {
+  DataPullModeConfig,
+  MaintenanceConfig,
+  OperatorSession,
+} from '../../services/portalDataService';
 
 interface MaintenanceViewProps {
-  config: MaintenanceConfig;
+  config: MaintenanceConfig | DataPullModeConfig;
+  variant?: 'maintenance' | 'data_pull';
   operatorSession?: OperatorSession | null;
   onNavigateDashboard: () => void;
   onOpenChat: () => void;
@@ -20,25 +26,46 @@ interface MaintenanceViewProps {
 
 export function MaintenanceView({
   config,
+  variant = 'maintenance',
   operatorSession,
   onNavigateDashboard,
   onOpenChat,
   onNavigateLogin,
   onLogoutOperator,
 }: MaintenanceViewProps) {
+  const isDataPull = variant === 'data_pull';
+
   return (
     <div className="py-6 sm:py-10">
       <div className="max-w-2xl mx-auto bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
         {/* Header Navy Instansi */}
         <div className="bg-[#1F4E78] text-white px-6 py-6 sm:px-8 sm:py-7">
           <div className="flex items-start gap-4">
-            <div className="w-12 h-12 rounded-xl bg-amber-500/20 border border-amber-300/40 flex items-center justify-center shrink-0">
-              <Wrench className="w-6 h-6 text-amber-300" />
+            <div
+              className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 border ${
+                isDataPull
+                  ? 'bg-indigo-500/25 border-indigo-300/45'
+                  : 'bg-amber-500/20 border-amber-300/40'
+              }`}
+            >
+              {isDataPull ? (
+                <Database className="w-6 h-6 text-indigo-200" />
+              ) : (
+                <Wrench className="w-6 h-6 text-amber-300" />
+              )}
             </div>
             <div className="min-w-0">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-amber-200">
+              <div
+                className={`inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide ${
+                  isDataPull ? 'text-indigo-200' : 'text-amber-200'
+                }`}
+              >
                 <Lock className="w-3.5 h-3.5 shrink-0" />
-                <span>Mode Maintenance Aktif · Input Operator Ditutup Sementara</span>
+                <span>
+                  {isDataPull
+                    ? 'Mode Penarikan Data Aktif · Pengisian Data Operator Ditutup'
+                    : 'Mode Maintenance Aktif · Input Operator Ditutup Sementara'}
+                </span>
               </div>
               <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-white mt-1.5 leading-snug">
                 {config.title}
@@ -52,7 +79,13 @@ export function MaintenanceView({
 
         {/* Isi Pengumuman */}
         <div className="p-6 sm:p-8 space-y-6">
-          <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-950 leading-relaxed whitespace-pre-line">
+          <div
+            className={`p-4 rounded-xl border text-sm leading-relaxed whitespace-pre-line ${
+              isDataPull
+                ? 'bg-indigo-50 border-indigo-200 text-indigo-950'
+                : 'bg-amber-50 border-amber-200 text-amber-950'
+            }`}
+          >
             {config.message}
           </div>
 
@@ -115,7 +148,11 @@ export function MaintenanceView({
 
           {/* Tautan Akses Khusus Admin */}
           <div className="pt-4 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500">
-            <span>Halaman ini otomatis terbuka kembali saat Admin menonaktifkan maintenance.</span>
+            <span>
+              {isDataPull
+                ? 'Halaman ini otomatis terbuka kembali saat Admin menonaktifkan Mode Penarikan Data.'
+                : 'Halaman ini otomatis terbuka kembali saat Admin menonaktifkan maintenance.'}
+            </span>
             <button
               type="button"
               onClick={onNavigateLogin}

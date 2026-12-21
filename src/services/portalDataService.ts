@@ -2204,6 +2204,105 @@ export async function saveMaintenanceConfig(input: {
 }
 
 // =============================================================================
+// MODE PENARIKAN DATA (TUTUP PENGISIAN OPERATOR SAAT REKAP / CUT-OFF DINAS)
+// =============================================================================
+
+export interface DataPullModeConfig {
+  enabled: boolean;
+  title: string;
+  message: string;
+  estimatedUntil: string;
+  updatedAt: string;
+}
+
+export const DEFAULT_DATA_PULL_MODE_CONFIG: DataPullModeConfig = {
+  enabled: false,
+  title: 'Mode Penarikan Data Sedang Berlangsung',
+  message:
+    'Pengisian dan pembaruan data oleh operator sekolah sedang ditutup sementara karena Dinas Pendidikan dan Kebudayaan Provinsi Sulawesi Tenggara sedang melakukan penarikan dan rekapitulasi data. Seluruh data yang sudah tersimpan tetap aman.',
+  estimatedUntil: '',
+  updatedAt: '',
+};
+
+export function subscribeDataPullModeConfig(
+  onChange: (config: DataPullModeConfig) => void
+): () => void {
+  let active = true;
+
+  const fetchConfig = async () => {
+    try {
+      const res = await apiFetch<{ ok: boolean; config: DataPullModeConfig }>(
+        '/settings/data-pull-mode'
+      );
+      if (active && res.config) {
+        onChange(res.config);
+      }
+    } catch {
+      if (active) {
+        onChange({ ...DEFAULT_DATA_PULL_MODE_CONFIG });
+      }
+    }
+  };
+
+  void fetchConfig();
+  const intervalId = window.setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      void fetchConfig();
+    }
+  }, 60_000);
+
+  return () => {
+    active = false;
+    window.clearInterval(intervalId);
+  };
+}
+
+export async function saveDataPullModeConfig(input: {
+  enabled: boolean;
+  title: string;
+  message: string;
+  estimatedUntil: string;
+}): Promise<{ ok: boolean; error?: string; config?: DataPullModeConfig }> {
+  if (!isCurrentUserAdmin()) {
+    return {
+      ok: false,
+      error:
+        'Silakan masuk dengan Sandi Admin Penuh atau akun Google Admin terlebih dahulu untuk mengubah status Mode Penarikan Data.',
+    };
+  }
+
+  const title = (input.title || DEFAULT_DATA_PULL_MODE_CONFIG.title).trim().slice(0, 120);
+  const message = (input.message || DEFAULT_DATA_PULL_MODE_CONFIG.message).trim().slice(0, 600);
+  const estimatedUntil = (input.estimatedUntil || '').trim().slice(0, 120);
+
+  if (!title) {
+    return { ok: false, error: 'Judul pemberitahuan Mode Penarikan Data tidak boleh kosong.' };
+  }
+  if (!message) {
+    return { ok: false, error: 'Pesan pemberitahuan Mode Penarikan Data tidak boleh kosong.' };
+  }
+
+  try {
+    const res = await apiFetch<{ ok: boolean; config: DataPullModeConfig }>(
+      '/settings/data-pull-mode',
+      {
+        method: 'PUT',
+        requireFirebaseAuth: true,
+        body: {
+          enabled: Boolean(input.enabled),
+          title,
+          message,
+          estimatedUntil,
+        },
+      }
+    );
+    return { ok: true, config: res.config };
+  } catch (err) {
+    return { ok: false, error: formatWriteError(err) };
+  }
+}
+
+// =============================================================================
 // PENGUMUMAN RUNNING TEXT OPERATOR (DIKELOLA ADMIN DINAS — MULTI BARIS)
 // =============================================================================
 

@@ -6,6 +6,7 @@ import {
   BarChart3,
   Building2,
   Clock,
+  Database,
   Eye,
   EyeOff,
   GraduationCap,
@@ -24,6 +25,7 @@ import { NormalizedMasterSchool } from '../../types/portal';
 import {
   AdminAuthStatus,
   AnnouncementConfig,
+  DataPullModeConfig,
   fetchAdminAuthStatus,
   loginWithAdminPassword,
   MaintenanceConfig,
@@ -35,6 +37,7 @@ import {
 interface LoginOperatorPageProps {
   masterSchools: NormalizedMasterSchool[];
   maintenance: MaintenanceConfig;
+  dataPullMode: DataPullModeConfig;
   announcement: AnnouncementConfig;
   onOperatorLoggedIn: (session: OperatorSession, isDefaultPassword: boolean) => void;
   onAdminLoggedIn: (role?: ClientAdminRole) => void;
@@ -46,6 +49,7 @@ interface LoginOperatorPageProps {
 export function LoginOperatorPage({
   masterSchools,
   maintenance,
+  dataPullMode,
   announcement,
   onOperatorLoggedIn,
   onAdminLoggedIn,
@@ -99,8 +103,20 @@ export function LoginOperatorPage({
     return masterSchools.find((m) => m.npsn === clean) || null;
   }, [npsnInput, masterSchools]);
 
+  const activeOperatorLock = dataPullMode.enabled
+    ? ({ kind: 'data_pull', config: dataPullMode } as const)
+    : maintenance.enabled
+      ? ({ kind: 'maintenance', config: maintenance } as const)
+      : null;
+
   const handleOperatorSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (dataPullMode.enabled) {
+      setErrorMsg(
+        'Portal sedang dalam Mode Penarikan Data oleh Dinas Pendidikan. Pengisian data oleh operator ditutup sementara.'
+      );
+      return;
+    }
     if (maintenance.enabled) {
       setErrorMsg(
         'Sistem sedang dalam mode maintenance. Penginputan oleh operator ditutup sementara oleh Admin Dinas.'
@@ -369,33 +385,72 @@ export function LoginOperatorPage({
             </div>
 
             {mode === 'operator' ? (
-              maintenance.enabled ? (
+              activeOperatorLock ? (
                 <div className="space-y-5">
-                  <div className="p-5 rounded-2xl bg-amber-50 border border-amber-200 space-y-3.5">
+                  <div
+                    className={`p-5 rounded-2xl border space-y-3.5 ${
+                      activeOperatorLock.kind === 'data_pull'
+                        ? 'bg-indigo-50 border-indigo-200'
+                        : 'bg-amber-50 border-amber-200'
+                    }`}
+                  >
                     <div className="flex items-start gap-3">
-                      <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-300 flex items-center justify-center shrink-0">
-                        <Wrench className="w-5 h-5 text-amber-800" />
+                      <div
+                        className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                          activeOperatorLock.kind === 'data_pull'
+                            ? 'bg-indigo-500/15 border-indigo-300'
+                            : 'bg-amber-500/15 border-amber-300'
+                        }`}
+                      >
+                        {activeOperatorLock.kind === 'data_pull' ? (
+                          <Database className="w-5 h-5 text-indigo-800" />
+                        ) : (
+                          <Wrench className="w-5 h-5 text-amber-800" />
+                        )}
                       </div>
                       <div className="min-w-0">
-                        <div className="inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-amber-800">
+                        <div
+                          className={`inline-flex items-center gap-1 text-[11px] font-bold uppercase tracking-wide ${
+                            activeOperatorLock.kind === 'data_pull'
+                              ? 'text-indigo-800'
+                              : 'text-amber-800'
+                          }`}
+                        >
                           <Lock className="w-3 h-3" />
-                          <span>Input Operator Ditutup Sementara</span>
+                          <span>
+                            {activeOperatorLock.kind === 'data_pull'
+                              ? 'Mode Penarikan Data · Pengisian Data Ditutup'
+                              : 'Input Operator Ditutup Sementara'}
+                          </span>
                         </div>
                         <h2 className="text-lg font-bold text-slate-900 mt-0.5 leading-snug">
-                          {maintenance.title}
+                          {activeOperatorLock.config.title}
                         </h2>
                       </div>
                     </div>
 
-                    <p className="text-xs sm:text-sm text-amber-950 leading-relaxed whitespace-pre-line">
-                      {maintenance.message}
+                    <p
+                      className={`text-xs sm:text-sm leading-relaxed whitespace-pre-line ${
+                        activeOperatorLock.kind === 'data_pull'
+                          ? 'text-indigo-950'
+                          : 'text-amber-950'
+                      }`}
+                    >
+                      {activeOperatorLock.config.message}
                     </p>
 
-                    {maintenance.estimatedUntil && (
-                      <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/80 border border-amber-200 text-xs text-slate-700">
+                    {activeOperatorLock.config.estimatedUntil && (
+                      <div
+                        className={`flex items-center gap-2 px-3 py-2 rounded-lg bg-white/80 border text-xs text-slate-700 ${
+                          activeOperatorLock.kind === 'data_pull'
+                            ? 'border-indigo-200'
+                            : 'border-amber-200'
+                        }`}
+                      >
                         <Clock className="w-4 h-4 text-[#1F4E78] shrink-0" />
                         <span>
-                          <strong>Perkiraan Dibuka Kembali:</strong> {maintenance.estimatedUntil}
+                          <strong>Perkiraan Dibuka Kembali:</strong>{' '}
+                          {activeOperatorLock.config.estimatedUntil}
                         </span>
                       </div>
                     )}
@@ -668,6 +723,16 @@ export function LoginOperatorPage({
                     laptop pimpinan).
                   </p>
                 </div>
+
+                {dataPullMode.enabled && (
+                  <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900 flex items-start gap-2">
+                    <Database className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Mode Penarikan Data sedang aktif.</strong> Pengisian data operator
+                      ditutup sementara; Login Admin tetap terbuka penuh.
+                    </span>
+                  </div>
+                )}
 
                 {maintenance.enabled && (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">

@@ -3,6 +3,7 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   BarChart3,
   ClipboardEdit,
+  Database,
   Eye,
   GraduationCap,
   Lock,
@@ -30,7 +31,9 @@ import { Jenjang, JENJANG_LIST, NormalizedMasterSchool, PortalSchoolRecord } fro
 import {
   AnnouncementConfig,
   clearOperatorSession,
+  DataPullModeConfig,
   DEFAULT_ANNOUNCEMENT_CONFIG,
+  DEFAULT_DATA_PULL_MODE_CONFIG,
   DEFAULT_MAINTENANCE_CONFIG,
   deletePortalSchool,
   fetchActiveOperatorPresence,
@@ -48,6 +51,7 @@ import {
   reportOperatorPresence,
   saveOperatorSession,
   subscribeAnnouncementConfig,
+  subscribeDataPullModeConfig,
   subscribeMaintenanceConfig,
 } from './services/portalDataService';
 import { ChatAdminWidget, ChatTargetOperator } from './components/portal/ChatAdminWidget';
@@ -162,6 +166,9 @@ export function App() {
   const [maintenance, setMaintenance] = useState<MaintenanceConfig>(() => ({
     ...DEFAULT_MAINTENANCE_CONFIG,
   }));
+  const [dataPullMode, setDataPullMode] = useState<DataPullModeConfig>(() => ({
+    ...DEFAULT_DATA_PULL_MODE_CONFIG,
+  }));
   const [announcement, setAnnouncement] = useState<AnnouncementConfig>(() => ({
     ...DEFAULT_ANNOUNCEMENT_CONFIG,
   }));
@@ -256,19 +263,25 @@ export function App() {
     return () => unsub();
   }, []);
 
-  // Pantau status Mode Maintenance & Running Text Pengumuman secara real-time
+  // Pantau status Mode Maintenance, Mode Penarikan Data & Running Text Pengumuman secara real-time
   useEffect(() => {
     const unsubMaint = subscribeMaintenanceConfig((cfg) => {
       setMaintenance(cfg);
+    });
+    const unsubDataPull = subscribeDataPullModeConfig((cfg) => {
+      setDataPullMode(cfg);
     });
     const unsubAnn = subscribeAnnouncementConfig((cfg) => {
       setAnnouncement(cfg);
     });
     return () => {
       unsubMaint();
+      unsubDataPull();
       unsubAnn();
     };
   }, []);
+
+  const operatorInputLocked = !isAdmin && (maintenance.enabled || dataPullMode.enabled);
 
   const handleActiveFormSectionChange = useCallback((sectionLabel: string) => {
     const nextLabel = sectionLabel || 'Identitas Sekolah';
@@ -281,13 +294,15 @@ export function App() {
     if (isAdmin || !operatorSession) return;
 
     const activity: OperatorPresenceActivity =
-      route.page === 'form' && !maintenance.enabled ? 'inputting' : 'online';
+      route.page === 'form' && !maintenance.enabled && !dataPullMode.enabled ? 'inputting' : 'online';
 
     const resolveSection = () =>
       route.page === 'form'
-        ? maintenance.enabled
-          ? 'Halaman Maintenance'
-          : activeFormSection || activeFormSectionRef.current || 'Identitas Sekolah'
+        ? dataPullMode.enabled
+          ? 'Mode Penarikan Data'
+          : maintenance.enabled
+            ? 'Halaman Maintenance'
+            : activeFormSection || activeFormSectionRef.current || 'Identitas Sekolah'
         : route.page === 'dashboard'
           ? 'Dashboard Rekap'
           : 'Halaman Portal';
@@ -330,7 +345,7 @@ export function App() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', handlePageHide);
     };
-  }, [isAdmin, operatorSession, route.page, maintenance.enabled, activeFormSection]);
+  }, [isAdmin, operatorSession, route.page, maintenance.enabled, dataPullMode.enabled, activeFormSection]);
 
   // Fungsi muat daftar operator online (dipakai otomatis oleh polling real-time maupun klik manual)
   // Bisa diakses Admin Penuh (via Sandi maupun Google), Mode Presentasi, maupun Operator aktif!
@@ -883,7 +898,7 @@ export function App() {
 
   const canOpenFormForSearchItem = (npsn: string) => {
     if (isAdmin) return true;
-    if (!hasAdminViewAccess && operatorSession && !maintenance.enabled) {
+    if (!hasAdminViewAccess && operatorSession && !maintenance.enabled && !dataPullMode.enabled) {
       return npsn.replace(/\D/g, '') === operatorSession.npsn.replace(/\D/g, '');
     }
     return false;
@@ -1063,6 +1078,13 @@ export function App() {
 
             {/* Navigasi Utama & Status Akun */}
             <div className="flex items-center gap-2 shrink-0">
+              {isAdmin && dataPullMode.enabled && (
+                <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-indigo-500/30 border border-indigo-300/45 text-indigo-100 text-xs font-semibold whitespace-nowrap">
+                  <Database className="w-3.5 h-3.5" />
+                  Penarikan Data Aktif
+                </span>
+              )}
+
               {isAdmin && maintenance.enabled && (
                 <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/25 border border-amber-300/40 text-amber-100 text-xs font-semibold whitespace-nowrap">
                   <Wrench className="w-3.5 h-3.5" />
@@ -1167,24 +1189,32 @@ export function App() {
                     onClick={() => handleOpenForm(route.jenjang, undefined)}
                     className={`inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-sm font-semibold transition-all whitespace-nowrap ${
                       route.page === 'form'
-                        ? maintenance.enabled && !isAdmin
-                          ? 'bg-amber-600 text-white shadow-sm'
+                        ? operatorInputLocked
+                          ? dataPullMode.enabled
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'bg-amber-600 text-white shadow-sm'
                           : 'bg-[#0D6EFD] text-white shadow-sm'
-                        : maintenance.enabled && !isAdmin
-                          ? 'text-amber-200 hover:text-white hover:bg-white/10'
+                        : operatorInputLocked
+                          ? dataPullMode.enabled
+                            ? 'text-indigo-200 hover:text-white hover:bg-white/10'
+                            : 'text-amber-200 hover:text-white hover:bg-white/10'
                           : 'text-blue-100 hover:text-white hover:bg-white/10'
                     }`}
                   >
-                    {maintenance.enabled && !isAdmin ? (
+                    {operatorInputLocked ? (
                       <Lock className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                     ) : (
                       <ClipboardEdit className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                     )}
                     <span className="sm:hidden">
-                      {maintenance.enabled && !isAdmin ? 'Terkunci' : 'Form Input'}
+                      {operatorInputLocked ? 'Terkunci' : 'Form Input'}
                     </span>
                     <span className="hidden sm:inline">
-                      {maintenance.enabled && !isAdmin ? 'Input Ditutup' : 'Form Input Operator'}
+                      {operatorInputLocked
+                        ? dataPullMode.enabled
+                          ? 'Penarikan Data'
+                          : 'Input Ditutup'
+                        : 'Form Input Operator'}
                     </span>
                   </button>
                 ) : !isPresentationMode ? (
@@ -1320,6 +1350,7 @@ export function App() {
         <LoginOperatorPage
           masterSchools={masterSchools}
           maintenance={maintenance}
+          dataPullMode={dataPullMode}
           announcement={announcement}
           onOperatorLoggedIn={handleOperatorLoggedIn}
           onAdminLoggedIn={handleAdminLoggedInFromLoginPage}
@@ -1341,6 +1372,9 @@ export function App() {
               activeOperatorNpsn={hasAdminViewAccess ? null : operatorSession?.npsn || null}
               authUser={authUser}
               maintenance={maintenance}
+              onMaintenanceUpdated={setMaintenance}
+              dataPullMode={dataPullMode}
+              onDataPullModeUpdated={setDataPullMode}
               announcement={announcement}
               onAnnouncementUpdated={setAnnouncement}
               onlineOperators={onlineOperators}
@@ -1370,9 +1404,20 @@ export function App() {
               adminChatOpenCount={adminChatStats.openCount}
               openCreateSchoolNonce={openCreateSchoolNonce}
             />
+          ) : dataPullMode.enabled && !isAdmin ? (
+            <MaintenanceView
+              config={dataPullMode}
+              variant="data_pull"
+              operatorSession={operatorSession}
+              onNavigateDashboard={handleNavigateDashboard}
+              onOpenChat={() => setChatOpen(true)}
+              onNavigateLogin={handleNavigateLogin}
+              onLogoutOperator={operatorSession ? handleLogoutOperator : undefined}
+            />
           ) : maintenance.enabled && !isAdmin ? (
             <MaintenanceView
               config={maintenance}
+              variant="maintenance"
               operatorSession={operatorSession}
               onNavigateDashboard={handleNavigateDashboard}
               onOpenChat={() => setChatOpen(true)}
@@ -1496,7 +1541,8 @@ export function App() {
               (!operatorSession ||
                 quickDetailRecord.npsn.replace(/\D/g, '') !==
                   operatorSession.npsn.replace(/\D/g, '') ||
-                maintenance.enabled))
+                maintenance.enabled ||
+                dataPullMode.enabled))
           }
           activeOperatorNpsn={hasAdminViewAccess ? null : operatorSession?.npsn || null}
           onClose={() => setQuickDetailNpsn(null)}
