@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import type pg from 'pg';
-import * as XLSX from 'xlsx';
+import * as XLSXStyle from 'xlsx-js-style';
 import {
   ADMIN_EMAIL,
   createAdminToken,
@@ -3661,8 +3661,363 @@ portalApiRouter.post('/chat/admin-broadcast', async (req: Request, res: Response
 // EXPORT SELURUH DATABASE KE EXCEL (.xlsx MULTI-SHEET) — KHUSUS ADMIN DINAS
 // =============================================================================
 
-function applySheetCols(ws: XLSX.WorkSheet, widths: number[]): void {
-  ws['!cols'] = widths.map((wch) => ({ wch }));
+const xlsxStyled =
+  (XLSXStyle as unknown as { default?: typeof XLSXStyle }).default ?? XLSXStyle;
+
+const EXPORT_THIN_BORDER = {
+  top: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  bottom: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  left: { style: 'thin', color: { rgb: 'CBD5E1' } },
+  right: { style: 'thin', color: { rgb: 'CBD5E1' } },
+};
+
+const EXPORT_HEADER_BORDER = {
+  top: { style: 'thin', color: { rgb: '163A59' } },
+  bottom: { style: 'medium', color: { rgb: '0D6EFD' } },
+  left: { style: 'thin', color: { rgb: '2C6291' } },
+  right: { style: 'thin', color: { rgb: '2C6291' } },
+};
+
+const EXPORT_HEADER_STYLE_LEFT = {
+  font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: 'FFFFFF' } },
+  fill: { patternType: 'solid', fgColor: { rgb: '1F4E78' } },
+  alignment: { vertical: 'center', horizontal: 'left', wrapText: true },
+  border: EXPORT_HEADER_BORDER,
+};
+
+const EXPORT_HEADER_STYLE_CENTER = {
+  font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: 'FFFFFF' } },
+  fill: { patternType: 'solid', fgColor: { rgb: '1F4E78' } },
+  alignment: { vertical: 'center', horizontal: 'center', wrapText: true },
+  border: EXPORT_HEADER_BORDER,
+};
+
+const EXPORT_HEADER_STYLE_RIGHT = {
+  font: { name: 'Calibri', sz: 11, bold: true, color: { rgb: 'FFFFFF' } },
+  fill: { patternType: 'solid', fgColor: { rgb: '1F4E78' } },
+  alignment: { vertical: 'center', horizontal: 'right', wrapText: true },
+  border: EXPORT_HEADER_BORDER,
+};
+
+const EXPORT_TITLE_STYLE = {
+  font: { name: 'Calibri', sz: 12, bold: true, color: { rgb: 'FFFFFF' } },
+  fill: { patternType: 'solid', fgColor: { rgb: '1F4E78' } },
+  alignment: { vertical: 'center', horizontal: 'left', wrapText: true },
+  border: EXPORT_HEADER_BORDER,
+};
+
+const EXPORT_META_LABEL_STYLE = {
+  font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: '1E293B' } },
+  fill: { patternType: 'solid', fgColor: { rgb: 'F1F5F9' } },
+  alignment: { vertical: 'center', horizontal: 'left' },
+  border: EXPORT_THIN_BORDER,
+};
+
+const EXPORT_META_VALUE_STYLE = {
+  font: { name: 'Calibri', sz: 10, color: { rgb: '0F172A' } },
+  fill: { patternType: 'solid', fgColor: { rgb: 'FFFFFF' } },
+  alignment: { vertical: 'center', horizontal: 'left' },
+  border: EXPORT_THIN_BORDER,
+};
+
+const EXPORT_HIGHLIGHT_LABEL_STYLE = {
+  font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: '1F4E78' } },
+  fill: { patternType: 'solid', fgColor: { rgb: 'E8F1FA' } },
+  alignment: { vertical: 'center', horizontal: 'left' },
+  border: EXPORT_THIN_BORDER,
+};
+
+const EXPORT_HIGHLIGHT_NUM_STYLE = {
+  font: { name: 'Calibri', sz: 10, bold: true, color: { rgb: '1F4E78' } },
+  fill: { patternType: 'solid', fgColor: { rgb: 'E8F1FA' } },
+  alignment: { vertical: 'center', horizontal: 'right' },
+  border: EXPORT_THIN_BORDER,
+  numFmt: '#,##0',
+};
+
+const makeDataStyle = (
+  even: boolean,
+  horizontal: 'left' | 'center' | 'right',
+  options?: { numFmt?: string; isLink?: boolean; wrapText?: boolean }
+) => ({
+  font: options?.isLink
+    ? { name: 'Calibri', sz: 10, color: { rgb: '0D6EFD' }, underline: true }
+    : { name: 'Calibri', sz: 10, color: { rgb: '0F172A' } },
+  fill: { patternType: 'solid', fgColor: { rgb: even ? 'F8FAFC' : 'FFFFFF' } },
+  alignment: {
+    vertical: 'center',
+    horizontal,
+    wrapText: options?.wrapText ?? !options?.isLink,
+  },
+  border: EXPORT_THIN_BORDER,
+  ...(options?.numFmt ? { numFmt: options.numFmt } : {}),
+});
+
+const DATA_STYLES = {
+  textOdd: makeDataStyle(false, 'left'),
+  textEven: makeDataStyle(true, 'left'),
+  centerOdd: makeDataStyle(false, 'center'),
+  centerEven: makeDataStyle(true, 'center'),
+  codeOdd: makeDataStyle(false, 'center', { numFmt: '@' }),
+  codeEven: makeDataStyle(true, 'center', { numFmt: '@' }),
+  codeLeftOdd: makeDataStyle(false, 'left', { numFmt: '@' }),
+  codeLeftEven: makeDataStyle(true, 'left', { numFmt: '@' }),
+  numOdd: makeDataStyle(false, 'right', { numFmt: '#,##0', wrapText: false }),
+  numEven: makeDataStyle(true, 'right', { numFmt: '#,##0', wrapText: false }),
+  linkOdd: makeDataStyle(false, 'left', { isLink: true, wrapText: false }),
+  linkEven: makeDataStyle(true, 'left', { isLink: true, wrapText: false }),
+};
+
+// Batas aman styling per-sel body agar sheet besar (>15.000 baris seperti Data Siswa) tetap cepat & hemat RAM
+const MAX_ROWS_FOR_FULL_BODY_STYLING = 15_000;
+
+function isExportTextCodeHeader(header: string): boolean {
+  const l = header.toLowerCase();
+  return (
+    l.includes('npsn') ||
+    l.includes('nisn') ||
+    l.includes('wa') ||
+    l.includes('whatsapp') ||
+    l.includes('hp') ||
+    l.includes('telp') ||
+    l.includes('kode') ||
+    l.includes('tanggal') ||
+    l.includes('tgl')
+  );
+}
+
+function isExportCenteredHeader(header: string): boolean {
+  const l = header.toLowerCase();
+  return (
+    l === 'no' ||
+    l === 'jk' ||
+    l.includes('npsn') ||
+    l.includes('nisn') ||
+    l.includes('jenjang') ||
+    l === 'kelas' ||
+    l === 'status' ||
+    l === 'status sekolah' ||
+    l.includes('tanggal') ||
+    l.includes('tgl') ||
+    l.includes('prioritas') ||
+    l.includes('kondisi')
+  );
+}
+
+function buildStyledTableSheet(
+  headers: string[],
+  rows: (string | number)[][],
+  baseWidths: number[]
+): XLSXStyle.WorkSheet {
+  const ws = xlsxStyled.utils.aoa_to_sheet([headers, ...rows]);
+
+  // Lebar kolom otomatis (minimal sesuai baseWidths & panjang header + ruang panah sortir Excel)
+  const sampleLimit = Math.min(rows.length, 2000);
+  ws['!cols'] = headers.map((h, colIdx) => {
+    let maxLen = Math.max(baseWidths[colIdx] ?? 14, h.length + 5);
+    for (let r = 0; r < sampleLimit; r++) {
+      const raw = rows[r]?.[colIdx];
+      if (raw === null || raw === undefined) continue;
+      let len = 0;
+      if (typeof raw === 'number' && Number.isFinite(raw)) {
+        len = raw.toLocaleString('id-ID').length + 2;
+      } else {
+        const str = String(raw);
+        len = str.split(/\r?\n/).reduce((acc, line) => Math.max(acc, line.length), 0) + 2;
+      }
+      if (len > maxLen) maxLen = len;
+    }
+    return { wch: Math.min(60, Math.max(9, maxLen)) };
+  });
+
+  // Pasang tombol sortir & filter otomatis (AutoFilter) pada seluruh kolom header
+  if (headers.length > 0) {
+    ws['!autofilter'] = {
+      ref: xlsxStyled.utils.encode_range({
+        s: { r: 0, c: 0 },
+        e: { r: Math.max(0, rows.length), c: headers.length - 1 },
+      }),
+    };
+  }
+
+  // Styling header kolom (baris 1) — Navy Dinas Pendidikan + teks putih tebal
+  const textCodeCols = headers.map((h) => isExportTextCodeHeader(h));
+  const centeredCols = headers.map((h) => isExportCenteredHeader(h));
+
+  for (let c = 0; c < headers.length; c++) {
+    const addr = xlsxStyled.utils.encode_cell({ r: 0, c });
+    const cell = ws[addr];
+    if (!cell) continue;
+    cell.s = centeredCols[c] ? EXPORT_HEADER_STYLE_CENTER : EXPORT_HEADER_STYLE_LEFT;
+  }
+
+  // Terapkan tinggi baris header + styling isi sel untuk sheet berukuran wajar
+  if (rows.length <= MAX_ROWS_FOR_FULL_BODY_STYLING) {
+    ws['!rows'] = [{ hpt: 28 }, ...rows.map(() => ({ hpt: 21 }))];
+
+    for (let r = 0; r < rows.length; r++) {
+      const isEven = r % 2 === 1;
+      for (let c = 0; c < headers.length; c++) {
+        const addr = xlsxStyled.utils.encode_cell({ r: r + 1, c });
+        if (!ws[addr]) {
+          ws[addr] = { t: 's', v: '' };
+        }
+        const cell = ws[addr];
+        const rawVal = rows[r]?.[c];
+        const isTextCode = textCodeCols[c];
+        const isCentered = centeredCols[c];
+
+        if (isTextCode && rawVal !== null && rawVal !== undefined) {
+          cell.t = 's';
+          cell.v = String(rawVal);
+        }
+
+        const strVal = typeof cell.v === 'string' ? cell.v.trim() : '';
+        if (strVal && /^https?:\/\/\S+$/i.test(strVal)) {
+          cell.l = { Target: strVal, Tooltip: 'Klik untuk membuka tautan' };
+          cell.s = isEven ? DATA_STYLES.linkEven : DATA_STYLES.linkOdd;
+        } else if (typeof rawVal === 'number' && !isTextCode) {
+          cell.t = 'n';
+          cell.s = isEven ? DATA_STYLES.numEven : DATA_STYLES.numOdd;
+        } else if (isTextCode) {
+          cell.s = isCentered
+            ? isEven
+              ? DATA_STYLES.codeEven
+              : DATA_STYLES.codeOdd
+            : isEven
+              ? DATA_STYLES.codeLeftEven
+              : DATA_STYLES.codeLeftOdd;
+        } else if (isCentered) {
+          cell.s = isEven ? DATA_STYLES.centerEven : DATA_STYLES.centerOdd;
+        } else {
+          cell.s = isEven ? DATA_STYLES.textEven : DATA_STYLES.textOdd;
+        }
+      }
+    }
+  } else {
+    // Sheet sangat besar (>15.000 baris): tetap pasang tinggi header + jaga format teks NPSN/NISN/WA
+    ws['!rows'] = [{ hpt: 28 }];
+    const codeColIndices: number[] = [];
+    for (let c = 0; c < headers.length; c++) {
+      if (textCodeCols[c]) codeColIndices.push(c);
+    }
+    if (codeColIndices.length > 0) {
+      for (let r = 0; r < rows.length; r++) {
+        for (const c of codeColIndices) {
+          const addr = xlsxStyled.utils.encode_cell({ r: r + 1, c });
+          const cell = ws[addr];
+          if (cell && cell.v !== null && cell.v !== undefined) {
+            cell.t = 's';
+            cell.v = String(cell.v);
+          }
+        }
+      }
+    }
+  }
+
+  return ws;
+}
+
+function styleRingkasanSheet(
+  ws: XLSXStyle.WorkSheet,
+  summaryAoa: (string | number)[][]
+): void {
+  ws['!cols'] = [{ wch: 44 }, { wch: 28 }, { wch: 18 }, { wch: 18 }, { wch: 18 }];
+  ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 4 } }];
+
+  const highlightLabels = new Set([
+    'Total Satuan Pendidikan (Master Patokan)',
+    'Total Peserta Didik',
+    'Total Keluarga Mampu',
+    'Total Kurang Mampu',
+  ]);
+
+  const rowHeights: Array<{ hpt?: number }> = [];
+  for (let r = 0; r < summaryAoa.length; r++) {
+    const row = summaryAoa[r] || [];
+    const firstVal = String(row[0] ?? '');
+
+    if (r === 0) {
+      rowHeights.push({ hpt: 32 });
+      for (let c = 0; c < 5; c++) {
+        const addr = xlsxStyled.utils.encode_cell({ r: 0, c });
+        if (!ws[addr]) ws[addr] = { t: 's', v: '' };
+        ws[addr].s = EXPORT_TITLE_STYLE;
+      }
+      continue;
+    }
+
+    if (r >= 1 && r <= 3) {
+      rowHeights.push({ hpt: 22 });
+      const addrA = xlsxStyled.utils.encode_cell({ r, c: 0 });
+      const addrB = xlsxStyled.utils.encode_cell({ r, c: 1 });
+      if (ws[addrA]) ws[addrA].s = EXPORT_META_LABEL_STYLE;
+      if (ws[addrB]) ws[addrB].s = EXPORT_META_VALUE_STYLE;
+      continue;
+    }
+
+    if (firstVal === 'RINGKASAN UMUM') {
+      rowHeights.push({ hpt: 26 });
+      const addrA = xlsxStyled.utils.encode_cell({ r, c: 0 });
+      const addrB = xlsxStyled.utils.encode_cell({ r, c: 1 });
+      if (ws[addrA]) ws[addrA].s = EXPORT_HEADER_STYLE_LEFT;
+      if (ws[addrB]) ws[addrB].s = EXPORT_HEADER_STYLE_RIGHT;
+      continue;
+    }
+
+    if (firstVal === 'REKAP PER SATUAN PENDIDIKAN') {
+      rowHeights.push({ hpt: 26 });
+      for (let c = 0; c < 5; c++) {
+        const addr = xlsxStyled.utils.encode_cell({ r, c });
+        if (ws[addr]) {
+          ws[addr].s = c === 0 ? EXPORT_HEADER_STYLE_LEFT : EXPORT_HEADER_STYLE_RIGHT;
+        }
+      }
+      continue;
+    }
+
+    if (row.length === 0) {
+      rowHeights.push({ hpt: 12 });
+      continue;
+    }
+
+    rowHeights.push({ hpt: 21 });
+    const isEven = r % 2 === 1;
+
+    if (row.length === 2) {
+      const isHighlight = highlightLabels.has(firstVal);
+      const addrA = xlsxStyled.utils.encode_cell({ r, c: 0 });
+      const addrB = xlsxStyled.utils.encode_cell({ r, c: 1 });
+      if (ws[addrA]) {
+        ws[addrA].s = isHighlight
+          ? EXPORT_HIGHLIGHT_LABEL_STYLE
+          : isEven
+            ? DATA_STYLES.textEven
+            : DATA_STYLES.textOdd;
+      }
+      if (ws[addrB]) {
+        ws[addrB].s = isHighlight
+          ? EXPORT_HIGHLIGHT_NUM_STYLE
+          : isEven
+            ? DATA_STYLES.numEven
+            : DATA_STYLES.numOdd;
+      }
+    } else if (row.length === 5) {
+      for (let c = 0; c < 5; c++) {
+        const addr = xlsxStyled.utils.encode_cell({ r, c });
+        if (!ws[addr]) continue;
+        ws[addr].s =
+          c === 0
+            ? isEven
+              ? DATA_STYLES.centerEven
+              : DATA_STYLES.centerOdd
+            : isEven
+              ? DATA_STYLES.numEven
+              : DATA_STYLES.numOdd;
+      }
+    }
+  }
+  ws['!rows'] = rowHeights;
 }
 
 portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response) => {
@@ -3811,7 +4166,7 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
       }
     }
 
-    const wb = XLSX.utils.book_new();
+    const wb = xlsxStyled.utils.book_new();
     const exportedAtStr = new Date().toLocaleString('id-ID', {
       timeZone: 'Asia/Makassar',
       dateStyle: 'full',
@@ -3906,9 +4261,9 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
         ]),
       ];
 
-      const wsSummary = XLSX.utils.aoa_to_sheet(summaryAoa);
-      applySheetCols(wsSummary, [42, 24, 18, 18, 18]);
-      XLSX.utils.book_append_sheet(wb, wsSummary, 'Ringkasan');
+      const wsSummary = xlsxStyled.utils.aoa_to_sheet(summaryAoa);
+      styleRingkasanSheet(wsSummary, summaryAoa);
+      xlsxStyled.utils.book_append_sheet(wb, wsSummary, 'Ringkasan');
     }
 
     // Sheet 2: Identitas & Rekap Sekolah
@@ -4005,12 +4360,11 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
           updatedAt,
         ];
       });
-      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-      applySheetCols(ws, [
+      const ws = buildStyledTableSheet(headers, rows, [
         6, 12, 34, 9, 10, 18, 22, 26, 22, 18, 20, 14, 20, 14, 14, 14, 14, 16, 16, 14, 18, 36, 24,
         12, 12, 12, 18, 14, 14, 16, 16, 22, 16, 14, 14, 12, 12, 20,
       ]);
-      XLSX.utils.book_append_sheet(wb, ws, 'Identitas & Rekap Sekolah');
+      xlsxStyled.utils.book_append_sheet(wb, ws, 'Identitas & Rekap Sekolah');
     }
 
     // Sheet 3: Data Siswa
@@ -4062,9 +4416,12 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
           kategori,
         ];
       });
-      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-      applySheetCols(ws, [8, 12, 32, 9, 22, 14, 28, 14, 6, 10, 16, 14, 26]);
-      XLSX.utils.book_append_sheet(wb, ws, 'Data Siswa');
+      const ws = buildStyledTableSheet(
+        headers,
+        rows,
+        [8, 12, 32, 9, 22, 14, 28, 14, 6, 10, 16, 14, 26]
+      );
+      xlsxStyled.utils.book_append_sheet(wb, ws, 'Data Siswa');
     }
 
     // Sheet 4: Gedung & Ruang
@@ -4111,9 +4468,12 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
           ]);
         }
       }
-      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-      applySheetCols(ws, [7, 12, 32, 9, 22, 26, 10, 12, 12, 12, 12, 28, 34]);
-      XLSX.utils.book_append_sheet(wb, ws, 'Gedung & Ruang');
+      const ws = buildStyledTableSheet(
+        headers,
+        rows,
+        [7, 12, 32, 9, 22, 26, 10, 12, 12, 12, 12, 28, 34]
+      );
+      xlsxStyled.utils.book_append_sheet(wb, ws, 'Gedung & Ruang');
     }
 
     // Sheet 5: Peralatan
@@ -4161,9 +4521,12 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
           ]);
         }
       }
-      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-      applySheetCols(ws, [7, 12, 32, 9, 22, 18, 22, 22, 28, 10, 12, 12, 12, 28]);
-      XLSX.utils.book_append_sheet(wb, ws, 'Peralatan');
+      const ws = buildStyledTableSheet(
+        headers,
+        rows,
+        [7, 12, 32, 9, 22, 18, 22, 22, 28, 10, 12, 12, 12, 28]
+      );
+      xlsxStyled.utils.book_append_sheet(wb, ws, 'Peralatan');
     }
 
     // Sheet 6: Usulan Kebutuhan
@@ -4210,9 +4573,12 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
           ]);
         }
       }
-      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-      applySheetCols(ws, [7, 12, 32, 9, 22, 16, 22, 28, 28, 12, 14, 12, 12, 32]);
-      XLSX.utils.book_append_sheet(wb, ws, 'Usulan Kebutuhan');
+      const ws = buildStyledTableSheet(
+        headers,
+        rows,
+        [7, 12, 32, 9, 22, 16, 22, 28, 28, 12, 14, 12, 12, 32]
+      );
+      xlsxStyled.utils.book_append_sheet(wb, ws, 'Usulan Kebutuhan');
     }
 
     // Sheet 7: Ekstrakurikuler
@@ -4253,9 +4619,12 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
           ]);
         }
       }
-      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-      applySheetCols(ws, [7, 12, 32, 9, 22, 24, 26, 12, 14, 28, 12, 26]);
-      XLSX.utils.book_append_sheet(wb, ws, 'Ekstrakurikuler');
+      const ws = buildStyledTableSheet(
+        headers,
+        rows,
+        [7, 12, 32, 9, 22, 24, 26, 12, 14, 28, 12, 26]
+      );
+      xlsxStyled.utils.book_append_sheet(wb, ws, 'Ekstrakurikuler');
     }
 
     // Sheet 8: Master & Status Pengiriman Sekolah
@@ -4295,12 +4664,19 @@ portalApiRouter.get('/export/database.xlsx', async (req: Request, res: Response)
           updatedAt,
         ];
       });
-      const ws = XLSX.utils.aoa_to_sheet([headers, ...rows]);
-      applySheetCols(ws, [7, 12, 34, 9, 12, 22, 18, 12, 24, 18, 20]);
-      XLSX.utils.book_append_sheet(wb, ws, 'Master & Status Sekolah');
+      const ws = buildStyledTableSheet(
+        headers,
+        rows,
+        [7, 12, 34, 9, 12, 22, 18, 12, 24, 18, 20]
+      );
+      xlsxStyled.utils.book_append_sheet(wb, ws, 'Master & Status Sekolah');
     }
 
-    const buffer = XLSX.write(wb, { type: 'buffer', bookType: 'xlsx', compression: true }) as Buffer;
+    const buffer = xlsxStyled.write(wb, {
+      type: 'buffer',
+      bookType: 'xlsx',
+      compression: true,
+    }) as Buffer;
     const dateStamp = new Date().toISOString().slice(0, 10);
     const suffixParts = [
       jenjangFilter !== 'Semua' ? jenjangFilter : 'SemuaJenjang',
